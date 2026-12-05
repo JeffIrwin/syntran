@@ -31,6 +31,7 @@ module syntran__core_m
 		syntran_patch =  0
 
 	! TODO:
+	!  - show --help args in alphabetical order?
 	!  - self-hosted compiler
 	!    * self-host tests need to run on windows too. currently just linux/mac
 	!      iirc
