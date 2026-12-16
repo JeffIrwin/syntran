@@ -27,7 +27,7 @@ module syntran__native_m
 
 	use, intrinsic :: iso_c_binding
 	use syntran__bytecode_m, only: struct_move_chain, struct_move_member, take_member_assign
-	use syntran__compiler_m, only: bounds_check
+	use syntran__compiler_m, only: bounds_check_def => bounds_check
 	use syntran__consts_m
 	use syntran__errors_m
 	use syntran__linalg_m, only: blas_enabled
@@ -85,6 +85,13 @@ module syntran__native_m
 		! of small programs without linking each.  The program doesn't print or exit:
 		! the outcome of the run is left in the fields below
 		logical :: capture = .false.
+
+		! Check subscripts, and report one that is out of bounds as a runtime
+		! error (R33), in the compiled program.  The interpreter can only check if
+		! syntran itself was built with SYNTRAN_BOUNDS_CHECK, but a compiled
+		! program can check or not either way, so that is only the default.  The
+		! CLI sets it with `--bounds-check` and `--no-bounds-check`
+		logical :: bounds_check = bounds_check_def
 
 		! The outcome of a run with `capture`.  `status` is 0 if the program ran to
 		! the end, 1 if a runtime error stopped it, and 2 if it called std::exit()
@@ -254,6 +261,9 @@ module syntran__native_m
 		integer :: res_ty = unknown_type
 		logical :: capture = .false.
 
+		! See native_t
+		logical :: bounds_check = .false.
+
 		! The arguments of the program, if it is run in memory
 		type(string_vector_t) :: script_args
 
@@ -416,6 +426,7 @@ subroutine native_tree(tree, state, n, diags)
 
 	em%print_result = n%print_result
 	em%capture = n%capture
+	em%bounds_check = n%bounds_check
 	em%trim_result  = n%trim_result
 	em%script_args = state%script_args
 	em%src_dir = ''
@@ -475,7 +486,7 @@ subroutine native_tree(tree, state, n, diags)
 
 	call begin_fn(em, 'main', em%t_i32, void_type, .true.)
 	call rt_void(em, 'sy_set_args', [LLVMGetParam(em%fn, 0_c_int), LLVMGetParam(em%fn, 1_c_int)])
-	if (bounds_check) call rt_void(em, 'sy_set_bounds', [ci32(em, 1)])
+	if (em%bounds_check) call rt_void(em, 'sy_set_bounds', [ci32(em, 1)])
 
 	if (allocated(tree%members)) then
 		do i = 1, size(tree%members)
@@ -2276,9 +2287,9 @@ function lin_index(em, a, idx) result(lin)
 
 	type(c_ptr) :: bad_bb, good_bb, ignored, sz
 
-	! Like the interpreter's, a subscript is only checked in a build that asks for
-	! it.  The unsigned comparison is also true for a negative subscript
-	if (bounds_check) then
+	! A subscript is only checked if the compilation asks for it (see native_t).
+	! The unsigned comparison is also true for a negative subscript
+	if (em%bounds_check) then
 		do k = 1, size(idx)
 			sz = arr_dim(em, a, ci64(em, int(k - 1, 8)))
 			bad_bb  = new_block(em, 'oob')
@@ -7651,7 +7662,7 @@ contains
 		save_pos = em%cur_src_pos
 		save_loc = em%cur_loc
 
-		if (bounds_check) then
+		if (em%bounds_check) then
 			call push_frame(em, id)
 			if (allocated(em%fns%fns(id)%node)) then
 				if (em%fns%fns(id)%node%src_id > 0) then
@@ -7679,7 +7690,7 @@ contains
 			call place_done(em, pl)
 		end if
 
-		if (bounds_check) call pop_frame(em)
+		if (em%bounds_check) call pop_frame(em)
 		em%cur_src_id  = save_src
 		em%cur_src_pos = save_pos
 		em%cur_loc = save_loc

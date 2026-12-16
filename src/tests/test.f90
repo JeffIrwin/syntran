@@ -221,12 +221,14 @@ end function native_file_ok
 
 !===============================================================================
 
-function native_ir(str_) result(ir)
+function native_ir(str_, bounds_check_) result(ir)
 
 	! The LLVM IR that a program is compiled to, as one string.  Empty if it
-	! didn't compile
+	! didn't compile.  Subscripts are checked if `bounds_check_`, which defaults
+	! to the build's setting, like the CLI
 
 	character(len = *), intent(in) :: str_
+	logical, intent(in), optional :: bounds_check_
 	character(len = :), allocatable :: ir
 
 	character(len = *), parameter :: filename = 'build/native-unit-ir.ll'
@@ -236,7 +238,7 @@ function native_ir(str_) result(ir)
 	type(string_vector_t) :: diag_
 
 	ir = ''
-	diag_ = get_diags_native_to(str_, filename)
+	diag_ = get_diags_native_to(str_, filename, bounds_check_)
 	if (diag_%len_ > 0) return
 
 	open(newunit = u, file = filename, status = 'old', action = 'read', iostat = ios)
@@ -267,12 +269,14 @@ end function native_ir_is_empty
 
 !===============================================================================
 
-function get_diags_native_to(str_, filename) result(diag_)
+function get_diags_native_to(str_, filename, bounds_check_) result(diag_)
 	character(len = *), intent(in) :: str_, filename
+	logical, intent(in), optional :: bounds_check_
 	type(string_vector_t) :: diag_
 	character(len = :), allocatable :: res_
 	type(native_t) :: n
 	n%out = filename
+	if (present(bounds_check_)) n%bounds_check = bounds_check_
 	res_ = eval(str_, .true., diags = diag_, native = n)
 end function get_diags_native_to
 
@@ -13497,10 +13501,20 @@ subroutine unit_test_native(npass, nfail)
 				//'println(f(3));'), '@sy_frames_grow') > 0, &
 			index(native_ir('println(std::args());'), '@sy_set_trace') > 0, &
 
-			! A subscript is only checked in a build with SYNTRAN_BOUNDS_CHECK, like the
-			! interpreter's
+			! By default, a subscript is only checked in a build with SYNTRAN_BOUNDS_CHECK,
+			! like the interpreter's
 			(index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);'), &
 				'@sy_oob') > 0) .eqv. bounds_check, &
+
+			! But a compiled program can check or not, whatever the build
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.true.), '@sy_oob') > 0, &
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.true.), '@sy_set_bounds') > 0, &
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.false.), '@sy_oob') == 0, &
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.false.), '@sy_set_bounds') == 0, &
 
 			! A step of zero is an error of the loop or the array, which the code checks for
 			index(native_ir('let s = 0; for i in [0: s: 5] { println(i); }'), &

@@ -46,6 +46,14 @@ By default, the compiled program prints the value of the last statement of the
 program when it finishes, just like the interpreter does.  Use `--quiet` to leave
 that out.
 
+`--bounds-check` (or `-b`) makes the compiled program check its subscripts, and
+stop with a runtime error (R33) at one that is out of bounds, and
+`--no-bounds-check` makes it skip the checks, for speed.  Without either, it
+checks if syntran was built with `SYNTRAN_BOUNDS_CHECK`, like the interpreter,
+which `syntran --version` shows.  The interpreter can't be switched at run time,
+so these need `--aot` or `--jit`.  The choice is made when the program is
+compiled, so an executable from `--aot` always checks or never does.
+
 The program is compiled for the machine that syntran is running on, using all of
 its instruction set, and is optimized with LLVM's `-O2` pipeline.  Floating
 point is not fast-math, and operations are not fused, so the results are the
@@ -254,9 +262,9 @@ The output of a compiled program is the same as the interpreter's, but:
   code and message, the line of the source, and the stack of calls, and the
   program exits with status 1.  The only exception is a subscript which is out
   of bounds (R33).  It is undefined behavior, as it is in the interpreter, unless
-  syntran was built with `SYNTRAN_BOUNDS_CHECK`, in which case the programs that
-  it compiles check too.  The source line is the statement that failed, and not
-  the expression, as in the interpreter.
+  the program is compiled with `--bounds-check`, which is the default if syntran
+  was built with `SYNTRAN_BOUNDS_CHECK`.  The source line is the statement that
+  failed, and not the expression, as in the interpreter.
 - Keeping the stack of calls for that report costs a compiled program a little
   for each call of a fn, about a nanosecond on a recent machine.  It makes a
   recursive `fib()` which does nothing else about 50% slower.
@@ -276,9 +284,8 @@ The output of a compiled program is the same as the interpreter's, but:
   returns, like the interpreter does.  So a fn that the method calls sees the
   receiver as it was before the call, and if the method makes the receiver go
   away, like `bump()` assigning a shorter array to `a`, then the interpreter and
-  a compiled program built with `SYNTRAN_BOUNDS_CHECK` report an out of bounds
-  subscript (R33) when the method returns.  The copy costs as much as copying
-  the struct.  A receiver which is a variable, or a member of one, is passed by
+  a program compiled with `--bounds-check` report an out of bounds subscript
+  (R33) when the method returns.  The copy costs as much as copying the struct.  A receiver which is a variable, or a member of one, is passed by
   address, as are the other `&` arguments, so if the fn also reads that variable
   by name, like a global, then it sees what the method wrote.  The interpreter
   moves it out of the variable for the call, so there a fn that reads it

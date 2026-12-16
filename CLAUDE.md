@@ -66,6 +66,10 @@ fpm test test --profile debug --flag "-DSYNTRAN_BOUNDS_CHECK"
 See `src/compiler.F90`'s `bounds_check` docstring for why the flag lives in
 that one uppercase `.F90` file instead of a `#ifdef` at each check site.
 
+For the native backend it's only the default: `native_t%bounds_check`, which the
+CLI sets with `--bounds-check` (`-b`)/`--no-bounds-check` (only with `--aot`/`--jit`),
+chooses per compilation whether the program checks its subscripts.
+
 #### BLAS/LAPACK
 
 `@` on f32/f64, `std::solve()`, and `std::lu_factor()`/`std::lu_solve()` call BLAS
