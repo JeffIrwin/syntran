@@ -2178,6 +2178,33 @@ xbyd
 -->
 <!-- syntran-end -->
 
+A `str` array takes one optional extra subscript, which indexes the characters
+of each element.  It goes *last*, after the array subscripts:
+<!-- syntran-begin mode=repl group=str-array-char-sub -->
+```rust
+let v = ["hello", "world", "wassup"];
+v[0, 1];
+// e
+v[1, 1:4];
+// orl
+v[:, 0];
+// [h, w, w]
+```
+<!-- syntran-expect
+[hello, world, wassup]
+e
+orl
+[h, w, w]
+-->
+<!-- syntran-end -->
+
+If you are used to Fortran's "innermost index first" convention, the
+character subscript might look like it is on the wrong side.  But it
+follows Fortran's own substring syntax, `v(i)(j:k)`, which also picks the
+element first and then the characters.  Strings in an array can have
+different lengths, so the characters are not a rectangular dimension of the
+array anyway.
+
 Strings support the comparison operators `==`, `!=`, `<`, `<=`, `>`, and `>=`.
 Ordering is lexicographic (dictionary order) and length-aware:  two strings of
 different lengths are never padded before comparing, so a string that is a
