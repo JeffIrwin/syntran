@@ -25,7 +25,7 @@ module syntran__app_m
 
 		logical :: &
 			bounds_check       = .false., &
-			chdir             = .false., &
+			chdir              = .false., &
 			command_arg        = .false., &
 			interactive        = .false., &
 			jit                = .false., &

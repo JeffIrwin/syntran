@@ -284,8 +284,9 @@ The output of a compiled program is the same as the interpreter's, but:
   receiver as it was before the call, and if the method makes the receiver go
   away, like `bump()` assigning a shorter array to `a`, then the interpreter and
   a program compiled with `--bounds-check` report an out of bounds subscript
-  (R33) when the method returns.  The copy costs as much as copying the struct.  A receiver which is a variable, or a member of one, is passed by
-  address, as are the other `&` arguments, so if the fn also reads that variable
+  (R33) when the method returns.  The copy costs as much as copying the struct.
+  A receiver which is a variable, or a member of one, is passed by address, as
+  are the other `&` arguments, so if the fn also reads that variable
   by name, like a global, then it sees what the method wrote.  The interpreter
   moves it out of the variable for the call, so there a fn that reads it
   crashes, or sees what was there before the call for numbers and strings.
