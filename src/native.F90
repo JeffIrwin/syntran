@@ -27,7 +27,6 @@ module syntran__native_m
 
 	use, intrinsic :: iso_c_binding
 	use syntran__bytecode_m, only: struct_move_chain, struct_move_member, take_member_assign
-	use syntran__compiler_m, only: bounds_check_def => bounds_check
 	use syntran__consts_m
 	use syntran__errors_m
 	use syntran__linalg_m, only: blas_enabled
@@ -87,11 +86,11 @@ module syntran__native_m
 		logical :: capture = .false.
 
 		! Check subscripts, and report one that is out of bounds as a runtime
-		! error (R33), in the compiled program.  The interpreter can only check if
-		! syntran itself was built with SYNTRAN_BOUNDS_CHECK, but a compiled
-		! program can check or not either way, so that is only the default.  The
-		! CLI sets it with `--bounds-check` and `--no-bounds-check`
-		logical :: bounds_check = bounds_check_def
+		! error (R33), in the compiled program.  Off by default, for speed, whether
+		! or not syntran itself was built with SYNTRAN_BOUNDS_CHECK, which only
+		! decides whether the interpreter checks.  The CLI sets it with
+		! `--bounds-check`
+		logical :: bounds_check = .false.
 
 		! The outcome of a run with `capture`.  `status` is 0 if the program ran to
 		! the end, 1 if a runtime error stopped it, and 2 if it called std::exit()

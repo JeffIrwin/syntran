@@ -521,6 +521,8 @@ Run `syntran -h` to see a comprehensive listing of syntran command-line argument
            (or an object <FILE>.o, or LLVM IR <FILE>.ll)
    -j, --jit
            Compile the program just in time with LLVM and run it right away
+   -b, --bounds-check
+           With --aot or --jit, report an out of bounds subscript as an error
        --update
            Update to the latest release, by running `synup update`
        -- <ARGS>...
@@ -563,6 +565,8 @@ Run `syntran -h` to see a comprehensive listing of syntran command-line argument
            (or an object <FILE>.o, or LLVM IR <FILE>.ll)
    -j, --jit
            Compile the program just in time with LLVM and run it right away
+   -b, --bounds-check
+           With --aot or --jit, report an out of bounds subscript as an error
        --update
            Update to the latest release, by running `synup update`
        -- <ARGS>...

@@ -224,8 +224,8 @@ end function native_file_ok
 function native_ir(str_, bounds_check_) result(ir)
 
 	! The LLVM IR that a program is compiled to, as one string.  Empty if it
-	! didn't compile.  Subscripts are checked if `bounds_check_`, which defaults
-	! to the build's setting, like the CLI
+	! didn't compile.  Subscripts are checked if `bounds_check_`, which is off by
+	! default, like the CLI
 
 	character(len = *), intent(in) :: str_
 	logical, intent(in), optional :: bounds_check_
@@ -13501,10 +13501,10 @@ subroutine unit_test_native(npass, nfail)
 				//'println(f(3));'), '@sy_frames_grow') > 0, &
 			index(native_ir('println(std::args());'), '@sy_set_trace') > 0, &
 
-			! By default, a subscript is only checked in a build with SYNTRAN_BOUNDS_CHECK,
-			! like the interpreter's
-			(index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);'), &
-				'@sy_oob') > 0) .eqv. bounds_check, &
+			! By default, a subscript isn't checked, even in a build with
+			! SYNTRAN_BOUNDS_CHECK
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);'), &
+				'@sy_oob') == 0, &
 
 			! But a compiled program can check or not, whatever the build
 			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &

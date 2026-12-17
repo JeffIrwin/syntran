@@ -23,12 +23,9 @@ module syntran__app_m
 
 		integer :: maxerr
 
-		! --bounds-check or --no-bounds-check, whichever is last, if either is given
-		logical :: bounds_check = .false.
-
 		logical :: &
-			bounds_check_arg   = .false., &
-			chdir              = .false., &
+			bounds_check       = .false., &
+			chdir             = .false., &
 			command_arg        = .false., &
 			interactive        = .false., &
 			jit                = .false., &
@@ -317,12 +314,7 @@ function parse_args() result(args)
 			args%jit = .true.
 
 		case ("-b", "--bounds-check")
-			args%bounds_check_arg = .true.
 			args%bounds_check = .true.
-
-		case ("--no-bounds-check")
-			args%bounds_check_arg = .true.
-			args%bounds_check = .false.
 
 		case ("--keep-unused-fns")
 			args%keep_unused_fns = .true.
@@ -492,9 +484,9 @@ function parse_args() result(args)
 
 	! The interpreter only checks bounds if syntran was built to, so the choice is
 	! only for a program that is compiled
-	if (args%bounds_check_arg .and. .not. (args%native .or. args%jit) .and. &
+	if (args%bounds_check .and. .not. (args%native .or. args%jit) .and. &
 		.not. args%help .and. .not. args%version) then
-		write(*,*) err_prefix//"--bounds-check and --no-bounds-check require --aot or --jit.  "// &
+		write(*,*) err_prefix//"--bounds-check requires --aot or --jit.  "// &
 			"The interpreter checks bounds only if syntran is built with SYNTRAN_BOUNDS_CHECK"
 		error = .true.
 	end if
@@ -657,10 +649,7 @@ function parse_args() result(args)
 		call print_help_opt("-j", "--jit", "", &
 			"Compile the program just in time with LLVM and run it right away")
 		call print_help_opt("-b", "--bounds-check", "", &
-			"With --aot or --jit, report an out of bounds subscript as an error", &
-			"[default: "//trim(merge("on ", "off", bounds_check))//"]")
-		call print_help_opt("", "--no-bounds-check", "", &
-			"With --aot or --jit, don't check subscripts, for speed")
+			"With --aot or --jit, report an out of bounds subscript as an error")
 		call print_help_opt("", "--update", "", &
 			"Update to the latest release, by running `synup update`")
 		call print_help_opt("", "--", "<ARGS>...", &

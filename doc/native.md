@@ -47,12 +47,12 @@ program when it finishes, just like the interpreter does.  Use `--quiet` to leav
 that out.
 
 `--bounds-check` (or `-b`) makes the compiled program check its subscripts, and
-stop with a runtime error (R33) at one that is out of bounds, and
-`--no-bounds-check` makes it skip the checks, for speed.  Without either, it
-checks if syntran was built with `SYNTRAN_BOUNDS_CHECK`, like the interpreter,
-which `syntran --version` shows.  The interpreter can't be switched at run time,
-so these need `--aot` or `--jit`.  The choice is made when the program is
-compiled, so an executable from `--aot` always checks or never does.
+stop with a runtime error (R33) at one that is out of bounds.  Without it, the
+program doesn't check, for speed, even if syntran was built with
+`SYNTRAN_BOUNDS_CHECK`, which only makes the interpreter check.  The interpreter
+can't be switched at run time, so `--bounds-check` needs `--aot` or `--jit`.  The
+choice is made when the program is compiled, so an executable from `--aot` always
+checks or never does.
 
 The program is compiled for the machine that syntran is running on, using all of
 its instruction set, and is optimized with LLVM's `-O2` pipeline.  Floating
@@ -262,9 +262,8 @@ The output of a compiled program is the same as the interpreter's, but:
   code and message, the line of the source, and the stack of calls, and the
   program exits with status 1.  The only exception is a subscript which is out
   of bounds (R33).  It is undefined behavior, as it is in the interpreter, unless
-  the program is compiled with `--bounds-check`, which is the default if syntran
-  was built with `SYNTRAN_BOUNDS_CHECK`.  The source line is the statement that
-  failed, and not the expression, as in the interpreter.
+  the program is compiled with `--bounds-check`.  The source line is the
+  statement that failed, and not the expression, as in the interpreter.
 - Keeping the stack of calls for that report costs a compiled program a little
   for each call of a fn, about a nanosecond on a recent machine.  It makes a
   recursive `fib()` which does nothing else about 50% slower.
