@@ -7277,12 +7277,12 @@ subroutine unit_test_methods(npass, nfail)
 				//'make(5).inc();'), EC_MUTABLE_METHOD_ON_TEMP) == 1, &
 
 			! --- error recovery: malformed arg list must not hang the parser.
-			! A dot-call on a non-struct receiver or a mutable-method-on-temp
-			! both swallow the arg list for error recovery; an unparseable
+			! A method-sugar call of an undeclared fn or a mutable-method-on-temp
+			! both consume the arg list for error recovery; an unparseable
 			! token (e.g. an unmatched `}`) inside that list must not stall
 			! the recovery loop forever.  If these regress to an infinite
 			! loop, this test (and the whole suite) hangs rather than fails. ---
-			diag_has_code(get_diags('let x=1; x.foo(});'), EC_NON_STRUCT_DOT), &    ! 34b
+			diag_has_code(get_diags('let x=1; x.foo(});'), EC_UNDECLARE_FN), &    ! 34b
 			diag_has_code(get_diags('let x=1; x.foo(});'), EC_UNEXPECTED_TOKEN), &  ! 34c
 			diag_has_code(get_diags(CTR//'fn make(x:i32):C{return C{n=x};}'&        ! 34d
 				//'make(5).inc(});'), EC_MUTABLE_METHOD_ON_TEMP), &
@@ -7522,6 +7522,81 @@ subroutine unit_test_methods(npass, nfail)
 	call unit_test_coda(tests, label, npass, nfail)
 
 end subroutine unit_test_methods
+
+!===============================================================================
+
+subroutine unit_test_ufcs(npass, nfail)
+
+	! Method sugar: `x.f(args)` is `f(x, args)`
+
+	implicit none
+
+	integer, intent(inout) :: npass, nfail
+
+	!********
+
+	character(len = *), parameter :: label = 'method sugar'
+
+	! Path to syntran test files from root of repo
+	character(len = *), parameter :: path = 'src/tests/test-src/ufcs/'
+
+	! A free fn that mutates its first arg, and one that doesn't
+	character(len = *), parameter :: FNS = &
+		'fn app(v: &[i32; :], x: i32) { v[0] = x; }' // &
+		'fn d(x: i32): i32 { return x * 2; }'
+
+	logical, parameter :: quiet = .true.
+	logical, allocatable :: tests(:)
+
+	write(*,*) 'Unit testing '//label//' ...'
+
+	tests = &
+		[   &
+			interpret_file(path//'test-01.syntran', quiet) == 'true', &
+			interpret_file(path//'test-02.syntran', quiet) == 'true', &
+			interpret_file(path//'test-03.syntran', quiet) == 'true', &
+
+			eval('let v = [1, 2, 3]; return v.size();', quiet) == '3', &
+			eval('return "abc".len();', quiet) == '3', &
+			eval('return [1, 2, 3, 4].reshape([2, 2]).size();', quiet) == '4', &
+			eval('return -[1, 2].sum() * 2;', quiet) == '-6', &
+			eval(FNS//'let k = 4; return k.d().d();', quiet) == '16', &
+			eval(FNS//'let v = [1, 2]; v.app(7); return v[0];', quiet) == '7', &
+
+			! An undeclared fn is E29, with the receiver of a known type, and
+			! the rest of the arg list is consumed
+			diag_has_code(get_diags('let x = 1; x.nofn(2);'), EC_UNDECLARE_FN), &
+			diag_count_code(get_diags('let x = 1; x.nofn(2);'), EC_UNDECLARE_FN) == 1, &
+			diag_count_code(get_diags('let x = 1; x.nofn(2).y(3);'), EC_UNDECLARE_FN) == 1, &
+			diag_has_code(get_diags('let x = 1; let y = x.nofn;'), EC_NON_STRUCT_DOT), &
+
+			! A struct receiver that has no such method, member, or fn is still a
+			! bad member
+			diag_has_code(get_diags('struct P{n:i32,} let p = P{n=1}; let q = p.bad;'), &
+				EC_BAD_MEMBER_NAME), &
+
+			! The receiver counts as the first arg
+			diag_has_code(get_diags(FNS//'let k = 1; k.d(2);'), EC_BAD_ARG_COUNT), &
+			diag_has_code(get_diags(FNS//'let k = "a"; k.d();'), EC_BAD_ARG_TYPE), &
+
+			! A `&` param borrows a name, but not a const, or a temporary
+			diag_has_code(get_diags(FNS//'const v = [1, 2]; v.app(1);'), EC_CONST_ASSIGN), &
+			diag_has_code(get_diags(FNS//'[1, 2].app(1);'), EC_BAD_ARG_VAL), &
+			diag_has_code(get_diags(FNS//'let a = [1, 2]; [a, a].app(1);'), EC_BAD_ARG_VAL), &
+
+			! The receiver is checked as an arg of a format string, and the span
+			! is its own
+			diag_has_code(get_diags('"{} {}".printf(1);'), EC_FORMAT_COUNT), &
+
+			.false. &
+		]
+
+	! Trim dummy false element
+	tests = tests(1: size(tests) - 1)
+
+	call unit_test_coda(tests, label, npass, nfail)
+
+end subroutine unit_test_ufcs
 
 !===============================================================================
 
@@ -9041,11 +9116,10 @@ subroutine unit_test_error_codes(npass, nfail)
 			diag_has_text(get_diags( &
 				'let d = nomod::new(); d.set(1);'), &
 				'`?'), &
-			! Same cascade-prevention check for the plain non-struct-dot case
-			! (receiver type is known, not unknown_type, so this hits the
-			! err_non_struct_dot branch instead, but must still swallow the
-			! call's argument list)
-			diag_has_code(get_diags('let x = 3; x.foo(1);'), EC_NON_STRUCT_DOT), &
+			! Same cascade-prevention check for a method-sugar call of an undeclared fn
+			! on a receiver of a known type, which must still consume the call's
+			! argument list
+			diag_has_code(get_diags('let x = 3; x.foo(1);'), EC_UNDECLARE_FN), &
 			diag_count_code(get_diags( &
 				'let x = 3; x.foo(1);'), EC_UNEXPECTED_TOKEN) == 0, &
 			diag_has_code(get_diags( &
@@ -13835,6 +13909,7 @@ subroutine unit_tests(iostat)
 	if (run_group('struct_str_sub')) call unit_test_struct_str_sub(npass, nfail)
 	if (run_group('struct_long')) call unit_test_struct_long(npass, nfail)
 	if (run_group('methods')) call unit_test_methods(npass, nfail)
+	if (run_group('ufcs')) call unit_test_ufcs(npass, nfail)
 	if (run_group('enum')) call unit_test_enum(npass, nfail)
 	if (run_group('enum_long')) call unit_test_enum_long(npass, nfail)
 	if (run_group('f64_mix')) call unit_test_f64_mix(npass, nfail)

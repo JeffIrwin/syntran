@@ -295,6 +295,8 @@ recursive module subroutine parse_expr_statement(parser, expr)
 			! the unqualified branch below)
 			if (.not. allocated(expr%member) .and. &
 			    expr%kind /= method_call_expr .and. &
+			    expr%kind /= fn_call_expr .and. &
+			    expr%kind /= fn_call_intr_expr .and. &
 			    expr%kind /= fn_call_ptr_expr) then
 				return
 			end if
@@ -474,7 +476,7 @@ recursive module subroutine parse_expr_statement(parser, expr)
 				call value_copy(expr%val, expr%member%val)
 				if (parser%current_kind() == dot_token) then
 					expr%member%identifier = identifier
-					call parser%parse_dot(expr%member)
+					call parse_dot_core(parser, expr%member)
 					call value_copy(expr%val, expr%member%val)
 				end if
 				is_const_var = .false.
@@ -512,6 +514,8 @@ recursive module subroutine parse_expr_statement(parser, expr)
 				! call or fn-typed-member call, e.g. `s.f(x);`)
 				if (.not. allocated(expr%member) .and. &
 				    expr%kind /= method_call_expr .and. &
+				    expr%kind /= fn_call_expr .and. &
+				    expr%kind /= fn_call_intr_expr .and. &
 				    expr%kind /= fn_call_ptr_expr) then
 					!print *, "RETURNING ******"
 					return
@@ -764,15 +768,19 @@ recursive module subroutine parse_primary_expr(parser, expr)
 
 	!********
 
-	logical :: bool, exists, is_var, dummy_is_loc
+	logical :: bool, exists, is_var, dummy_is_loc, is_ufcs_recv
 
-	integer :: dummy_id, dummy_io
+	integer :: dummy_id, dummy_io, recv_pos
 
 	type(value_t) :: dummy_val
 
 	type(syntax_token_t) :: left, right, keyword, token
 
 	if (debug > 1) print *, 'parse_primary_expr'
+
+	! Where a parenthesized, array, or str receiver of a method-sugar call starts
+	recv_pos = parser%current_pos()
+	is_ufcs_recv = .false.
 
 	select case (parser%current_kind())
 
@@ -790,11 +798,13 @@ recursive module subroutine parse_primary_expr(parser, expr)
 			call parser%parse_expr_statement(expr)
 
 			call parser%match(rparen_token, right)
+			is_ufcs_recv = .true.
 
 		case (lbracket_token)
 
 			! Brackets are matched within parse_array_expr
 			call parser%parse_array_expr(expr)
+			is_ufcs_recv = .true.
 
 			!print *, '2 expr%val%type = ', expr%val%type
 			!print *, '2 expr%val%array%type = ', expr%val%array%type
@@ -887,6 +897,8 @@ recursive module subroutine parse_primary_expr(parser, expr)
 						(expr%val%type == struct_type .or. &
 						expr%val%type == unknown_type)) then
 					call parser%parse_dot(expr)
+				else if (parser%current_kind() == dot_token) then
+					call parse_ufcs_tail(parser, expr)
 				end if
 			else if (parser%peek_kind(1) == lbrace_token) then
 
@@ -958,6 +970,7 @@ recursive module subroutine parse_primary_expr(parser, expr)
 
 			call parser%match(str_token, token)
 			call new_str(token%val%str%s, expr)
+			is_ufcs_recv = .true.
 
 		case (i64_token)
 
@@ -980,6 +993,8 @@ recursive module subroutine parse_primary_expr(parser, expr)
 			call new_i32(token%val%sca%i32, expr)
 
 	end select
+
+	if (is_ufcs_recv) call parse_ufcs_tail(parser, expr, recv_pos)
 
 end subroutine parse_primary_expr
 
@@ -1046,12 +1061,13 @@ recursive module subroutine parse_name_expr(parser, expr)
 					call value_copy(expr%val, expr%member%val)
 					if (parser%current_kind() == dot_token) then
 						recv = expr   ! dot_expr("0self", field), before parse_dot() rewrites expr%member
-						call parser%parse_dot(expr%member)
+						call parse_dot_core(parser, expr%member)
 						if (is_call_node(expr%member)) then
 							call splice_implicit_self_call(parser, recv, expr)
 						else
 							call value_copy(expr%val, expr%member%val)
 						end if
+						call parse_ufcs_tail(parser, expr, identifier%pos)
 					end if
 					return
 				end if
@@ -1464,7 +1480,138 @@ end subroutine build_fn_ptr_call_node
 
 !===============================================================================
 
-recursive module subroutine parse_dot(parser, expr)
+recursive module subroutine parse_dot(parser, expr, recv_pos)
+
+	! Parse the member chain and method calls after `expr`, and then any
+	! method-sugar calls, c.f. parse_ufcs_tail().  This is for a complete
+	! receiver `expr`.  The recursion within a chain is parse_dot_core(), which
+	! leaves a method-sugar call alone, since its receiver is the whole chain and
+	! not just the member fragment that the recursion is looking at
+
+	class(parser_t), target :: parser
+	type(syntax_node_t), intent(inout) :: expr
+	integer, intent(in), optional :: recv_pos
+
+	call parse_dot_core(parser, expr)
+	call parse_ufcs_tail(parser, expr, recv_pos)
+
+end subroutine parse_dot
+
+!===============================================================================
+
+logical function is_ufcs_candidate(parser, expr)
+
+	! Is the parser at `.name(` after the complete receiver `expr`, where the
+	! call is method sugar for a fn `name(expr, ...)`, rather than a call of a
+	! method or fn-typed member of a struct?
+
+	class(parser_t), target :: parser
+	type(syntax_node_t), intent(in) :: expr
+
+	!********
+
+	character(len = :), allocatable :: name
+
+	integer :: struct_id, member_id, io
+
+	type(struct_t), pointer :: struct
+
+	type(value_t) :: member
+
+	is_ufcs_candidate = .false.
+
+	if (parser%current_kind() /= dot_token) return
+	if (parser%peek_kind(1) /= identifier_token) return
+	if (parser%peek_kind(2) /= lparen_token) return
+
+	name = parser%peek_text(1)
+
+	select case (expr%val%type)
+	case (unknown_type)
+		! Already diagnosed (or a fn that isn't declared yet in pass 0), so swallow
+		! the rest of the chain instead of cascading
+		return
+
+	case (file_type)
+		is_ufcs_candidate = .not. any(name == ["is_open", "eof    ", "name   "])
+
+	case (struct_type)
+		if (.not. allocated(expr%val%struct_name)) return
+		struct_id = parser%structs%find(expr%val%struct_name)
+		if (struct_id == 0) return
+		struct => parser%structs%get(struct_id)
+
+		! A method or a member (e.g. a fn pointer) of the same name wins
+		if (parser%fns%find("0" // unqualified_name(expr%val%struct_name) // &
+			"::" // name) /= 0) return
+		call struct%vars%search(name, member_id, io, member)
+		if (io == 0) return
+
+		! In pass 0, the fn might be declared later.  Otherwise, a name that is
+		! nothing is a bad member (E28), not an undeclared fn
+		is_ufcs_candidate = parser%ipass == 0 .or. ufcs_fn_kind(parser, name) /= 0
+
+	case default
+		! Not a struct, so there is no member for it to be mistaken for.  An
+		! undeclared fn is reported by parse_fn_call()
+		is_ufcs_candidate = .true.
+
+	end select
+
+end function is_ufcs_candidate
+
+!===============================================================================
+
+recursive module subroutine parse_ufcs_tail(parser, expr, recv_pos)
+
+	! Method sugar: `recv.name(args)` is the same as `name(recv, args)`, for a
+	! user-defined fn, an intrinsic, or a std fn, in that order of lookup.  expr is
+	! the complete receiver, and the result of the call replaces it.  A chain can
+	! go on after a call, e.g. `v.f().g().size()` or `v.f().member`
+
+	class(parser_t), target :: parser
+	type(syntax_node_t), intent(inout) :: expr
+	integer, intent(in), optional :: recv_pos
+
+	!********
+
+	integer :: start, recv_len
+
+	type(syntax_node_t) :: receiver
+
+	type(syntax_token_t) :: dot, identifier
+
+	start = expr%identifier%pos
+	if (present(recv_pos)) start = recv_pos
+
+	do while (is_ufcs_candidate(parser, expr))
+
+		recv_len = max(parser%current_pos() - start, 1)
+
+		call parser%match(dot_token, dot)
+		call parser%match(identifier_token, identifier)
+
+		receiver = expr
+		if (ufcs_fn_kind(parser, identifier%text) == 2) then
+			call parser%parse_fn_call(module_prefix = "std", identifier = identifier, &
+				fn_call = expr, receiver = receiver, recv_pos = start, recv_len = recv_len)
+		else
+			call parser%parse_fn_call(identifier = identifier, fn_call = expr, &
+				receiver = receiver, recv_pos = start, recv_len = recv_len)
+		end if
+
+		if (parser%current_kind() == lbracket_token) then
+			call parser%parse_subscripts(expr)
+		end if
+		call parse_dot_core(parser, expr)
+
+	end do
+
+end subroutine parse_ufcs_tail
+
+!===============================================================================
+
+recursive subroutine parse_dot_core(parser, expr)
 
 	class(parser_t), target :: parser
 
@@ -1497,6 +1644,10 @@ recursive module subroutine parse_dot(parser, expr)
 	type(value_t) :: member
 
 	if (parser%current_kind() /= dot_token) return
+
+	! A method-sugar call is left to parse_ufcs_tail(), once the whole chain is
+	! parsed
+	if (is_ufcs_candidate(parser, expr)) return
 
 	! Whether expr is the root variable of the chain, as opposed to a member
 	! fragment from a recursive call, whose identifier is a member name and not
@@ -1648,7 +1799,7 @@ recursive module subroutine parse_dot(parser, expr)
 		if (parser%current_kind() == lbracket_token) then
 			call parser%parse_subscripts(expr)
 		end if
-		call parser%parse_dot(expr)
+		call parse_dot_core(parser, expr)
 		return
 	end if
 
@@ -1737,7 +1888,7 @@ recursive module subroutine parse_dot(parser, expr)
 		if (parser%current_kind() == lbracket_token) then
 			call parser%parse_subscripts(expr)
 		end if
-		call parser%parse_dot(expr)
+		call parse_dot_core(parser, expr)
 		return
 
 	end if
@@ -1753,7 +1904,7 @@ recursive module subroutine parse_dot(parser, expr)
 		! if a method is found deeper in the chain.
 		receiver_cand = expr
 
-		call parser%parse_dot(expr%member)
+		call parse_dot_core(parser, expr%member)
 		call value_copy(expr%val, expr%member%val)
 
 		! If the recursive call resolved a method call or a fn-typed member
@@ -1794,7 +1945,7 @@ recursive module subroutine parse_dot(parser, expr)
 		end if
 	end if
 
-end subroutine parse_dot
+end subroutine parse_dot_core
 
 !===============================================================================
 
@@ -2144,7 +2295,7 @@ recursive subroutine parse_file_member(parser, expr, identifier)
 	! will report E62 (dot on a non-struct str/bool value)
 	if (parser%peek_kind(0) == dot_token) then
 		call value_copy(expr%member%val, expr%val)
-		call parser%parse_dot(expr%member)
+		call parse_dot_core(parser, expr%member)
 		call value_copy(expr%val, expr%member%val)
 	end if
 

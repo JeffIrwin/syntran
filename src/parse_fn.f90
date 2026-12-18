@@ -14,14 +14,45 @@ contains
 
 !===============================================================================
 
-recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_call)
+module function ufcs_fn_kind(parser, name) result(kind_)
+
+	class(parser_t) :: parser
+	character(len = *), intent(in) :: name
+	integer :: kind_
+
+	kind_ = 0
+	if (parser%fns%find(name) /= 0 .or. is_overloaded_intr(name)) then
+		kind_ = 1
+	else if (parser%fns%find("std::" // name) /= 0) then
+		kind_ = 2
+	end if
+
+end function ufcs_fn_kind
+
+!===============================================================================
+
+recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
+		fn_call, receiver, recv_pos, recv_len)
+
+	! If `receiver` is present, this parses the rest of the method-sugar call
+	! `recv.name(args)` as if it were `name(recv, args)`.  See ufcs_fn_kind()
+	! and parse_ufcs_tail() for how the callers pick the fn
 
 	class(parser_t), target :: parser
 	character(len = *), intent(in), optional :: module_prefix
 	type(syntax_token_t), intent(in), optional :: identifier
 	type(syntax_node_t), intent(out) :: fn_call
+	type(syntax_node_t), intent(inout), optional :: receiver
+	integer, intent(in), optional :: recv_pos, recv_len
 
 	!********
+
+	logical :: is_ufcs
+
+	type(text_span_t), allocatable :: arg_spans(:)
+
+	type(syntax_node_vector_t) :: args_all
+	type(logical_vector_t) :: is_ref_all
 
 	character(len = :), allocatable :: exp_type, act_type, param_name, &
 		lookup_name, display_name
@@ -66,8 +97,10 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 	! Inside a method body, is a bare name a member or a sibling method of the
 	! struct being parsed?  Then the call is an implicit-self call, c.f. the
 	! fallbacks below, and a std-only fn of the same name must not take it
+	is_ufcs = present(receiver)
+
 	self_name = .false.
-	if (.not. present(module_prefix) .and. parser%in_method) then
+	if (.not. present(module_prefix) .and. parser%in_method .and. .not. is_ufcs) then
 		call parser%method_struct%vars%search(identifier_%text, &
 			field_id, field_io, field_val)
 		method_slot = parser%fns%find( &
@@ -80,6 +113,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 	! call.  User fns and legacy intrinsics take precedence over the std-only fn,
 	! and a variable or a member of that name is left to the handling below
 	if (.not. present(module_prefix) .and. .not. self_name .and. &
+		.not. is_ufcs .and. &
 		parser%std_imported(identifier_%text)) then
 		if (parser%fns%find(identifier_%text) == 0 .and. &
 			parser%fns%find("std::" // identifier_%text) /= 0) then
@@ -148,6 +182,33 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 
 	call parser%match(rparen_token, rparen)
 
+	! The source span of each arg, for diagnostics.  A receiver is not
+	! contiguous with the explicit args, so it is spanned separately
+	allocate(arg_spans(args%len_ + merge(1, 0, is_ufcs)))
+	do i = 1, args%len_
+		arg_spans(i + merge(1, 0, is_ufcs)) = &
+			new_span(pos_args%v(i), pos_args%v(i+1) - pos_args%v(i) - 1)
+	end do
+
+	if (is_ufcs) then
+		! Prepend the receiver, which is never passed with an explicit `&`.  An
+		! `&` param auto-borrows it below
+		args_all   = new_syntax_node_vector()
+		is_ref_all = new_logical_vector()
+
+		call args_all%push_move(receiver)
+		call is_ref_all%push(.false.)
+		arg_spans(1) = new_span(recv_pos, recv_len)
+
+		do i = 1, args%len_
+			call args_all%push_move(args%v(i))
+			call is_ref_all%push(logical(is_ref%v(i)))
+		end do
+
+		args   = args_all
+		is_ref = is_ref_all
+	end if
+
 	fn_call%kind = fn_call_expr
 	fn_call%identifier = identifier_
 
@@ -173,7 +234,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 	if (parser%ipass /= 0 .and. present(module_prefix) .and. args%len_ >= 2) then
 		if (module_prefix == "std" .and. identifier_%text == "reshape" .and. &
 			.not. is_expl_array_lit(args%v(2))) then
-			span = new_span(pos_args%v(2), pos_args%v(3) - pos_args%v(2) - 1)
+			span = arg_spans(2)
 			call parser%diagnostics%push( &
 				err_reshape_shape_lit(parser%context(), span))
 		end if
@@ -259,7 +320,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		! concern remains): check if this identifier is instead a local/global
 		! variable of fn_type -- an indirect call through a fn pointer, e.g.
 		! `let f = dbl; f(21);`.  Restricted to plain (unqualified) names in v1
-		if (.not. present(module_prefix)) then
+		if (.not. present(module_prefix) .and. .not. is_ufcs) then
 
 			call parser%search(identifier_%text, var_id_index, var_io, var_val, &
 				var_is_loc)
@@ -301,7 +362,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		! that member on the implicit self, i.e. `self.f(args)`.  Mirrors
 		! parse_dot's `s.f(x)` branch (parse_expr.f90), and compiles through
 		! the same fn_call_ptr_expr + node%left member-chain path
-		if (.not. present(module_prefix) .and. parser%in_method) then
+		if (.not. present(module_prefix) .and. parser%in_method .and. .not. is_ufcs) then
 
 			call parser%method_struct%vars%search(identifier_%text, &
 				field_id, field_io, field_val)
@@ -349,7 +410,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		! precedence (checked above); this is only a fallback.  Mirrors the
 		! mangled-name lookup in parse_dot's method-call branch
 		! (parse_expr.f90): methods are registered under "0StructName::method"
-		if (.not. present(module_prefix) .and. parser%in_method) then
+		if (.not. present(module_prefix) .and. parser%in_method .and. .not. is_ufcs) then
 
 			method_slot = parser%fns%find( &
 				"0" // unqualified_name(parser%method_struct_name) // "::" // identifier_%text)
@@ -552,7 +613,16 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 			end if
 		end if
 
-		span = new_span(pos_args%v(i), pos_args%v(i+1) - pos_args%v(i) - 1)
+		span = arg_spans(i)
+
+		! A method-sugar receiver auto-borrows into a mutable `&` param, like the
+		! implicit self of a struct method.  Only a bare name can be borrowed, so
+		! any other receiver is a missing `&` (E43), just like `f([1, 2])`
+		if (is_ufcs .and. i == 1 .and. param_is_ref .and. .not. param_is_const_ref) then
+			if (args%v(1)%kind == name_expr .and. .not. allocated(args%v(1)%lsubscripts)) &
+				is_ref%v(1) = .true.
+		end if
+
 		call check_call_arg(parser, args%v(i), is_ref%v(i), span, &
 			identifier_%text, i - 1, param_val, param_name, &
 			param_is_ref, param_is_const_ref, eff_is_ref)

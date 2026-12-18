@@ -1,0 +1,32 @@
+// A struct's own methods and members win over a fn of the same name, and
+// method sugar works inside a method body
+
+struct S
+{
+	n: i32,
+	items: [i32; :],
+	f: fn(i32): i32,
+
+	const fn dbl(): i32 { return n * 10; }
+	const fn total(): i64 { return items.size() + items.sum(); }
+}
+
+fn dbl(s: S): i32 { return -1; }
+fn f(s: S): i32 { return -2; }
+fn double(x: i32): i32 { return x * 2; }
+fn first(s: S): i32 { return s.items[0]; }
+
+let s = S{n = 2, items = [5, 6], f = double};
+
+// The method, not the free fn
+let a = s.dbl() == 20;
+
+// The fn-typed member, not the free fn
+let b = s.f(4) == 8;
+
+// No method or member, so the free fn
+let c = s.first() == 5;
+
+let d = s.total() == 13;
+
+return all([a, b, c, d]);
