@@ -102,6 +102,7 @@ program main
 		! program if we're not --quiet, like the interpreter
 		native%print_result = .not. args%quiet
 		native%jit = args%jit
+		native%bounds_check = args%bounds_check
 		if (args%native) native%out = args%native_out
 
 		if (args%syntran_file_arg) then
