@@ -14725,7 +14725,7 @@ program test
 	integer :: i, argc, io, io_rep, irep, nrep
 	integer(kind = 8) :: anchor
 	logical :: print_anchor
-	character(len = 256) :: argv
+	character(len = :), allocatable :: argv
 
 	call set_ansi_colors(.true.)
 
@@ -14739,21 +14739,19 @@ program test
 	i = 0
 	do while (i < argc)
 		i = i + 1
-		call get_command_argument(i, argv)
-		select case (trim(argv))
+		argv = get_arg(i)
+		select case (argv)
 		case ('--anchor')
 			print_anchor = .true.
 		case ('--only')
 			i = i + 1
-			call get_command_argument(i, argv)
-			test_only = trim(argv)
+			test_only = get_arg(i)
 		case ('--skip')
 			i = i + 1
-			call get_command_argument(i, argv)
-			test_skip = trim(argv)
+			test_skip = get_arg(i)
 		case ('--repeat')
 			i = i + 1
-			call get_command_argument(i, argv)
+			argv = get_arg(i)
 			read(argv, *) nrep
 		case ('--native')
 			! Run the programs of the tests in memory with LLVM, not on the VM

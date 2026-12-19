@@ -2,8 +2,10 @@ program bench_sweep
 	implicit none
 	real(8), parameter :: dt = 1.0d-6
 	real(8), allocatable :: x(:), v(:), g(:)
-	character(len = 32) :: arg
+	character(len = :), allocatable :: arg
 	integer :: n, k
+	call get_command_argument(1, length = n)
+	allocate(character(len = n) :: arg)
 	call get_command_argument(1, arg)
 	read(arg, *) n
 	allocate(x(n), v(n), g(n))

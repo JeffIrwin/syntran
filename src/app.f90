@@ -54,20 +54,36 @@ contains
 
 !===============================================================================
 
+function get_arg(i, status) result(arg)
+
+	! Command argument `i`, of any length: ask for its length, then fetch it into
+	! a string of exactly that length
+
+	integer, intent(in) :: i
+	integer, optional, intent(out) :: status
+	character(len = :), allocatable :: arg
+
+	integer :: n
+
+	call get_command_argument(i, length = n)
+	allocate(character(len = n) :: arg)
+	call get_command_argument(i, arg, status = status)
+
+end function get_arg
+
+!===============================================================================
+
 subroutine get_next_arg(i, argv)
 	integer, intent(inout) :: i
 	character(len = :), allocatable, intent(out) :: argv
 	!********
 	character(len = :), allocatable, save :: argv0
-	character(len = 1024) :: buffer
-	integer, parameter :: STAT_TRUNC = -1
 	integer :: io, argc
 	logical, save :: first = .true.
 
 	if (first) then
 		first = .false.
-		call get_command_argument(0, buffer)
-		argv0 = trim(buffer)
+		argv0 = get_arg(0)
 	end if
 
 	i = i + 1
@@ -77,19 +93,11 @@ subroutine get_next_arg(i, argv)
 		call exit(EXIT_FAILURE)
 	end if
 
-	call get_command_argument(i, buffer, status = io)
-	if (io == STAT_TRUNC) then
-		! Could make buffer allocatable and automatically try resizing
-		write(*,*) err_prefix//"command argument too long after """//argv0//""""
-		call exit(EXIT_FAILURE)
-
-	else if (io /= EXIT_SUCCESS) then
+	argv = get_arg(i, io)
+	if (io /= EXIT_SUCCESS) then
 		write(*,*) err_prefix//"cannot get command argument after """//argv0//""""
 		call exit(EXIT_FAILURE)
-
 	end if
-	argv = trim(buffer)
-	!print *, "argv = ", argv
 
 	argv0 = argv
 
@@ -698,12 +706,9 @@ function peek_arg(i) result(argv)
 	integer, intent(in) :: i
 	character(len = :), allocatable :: argv
 
-	character(len = 1024) :: buffer
-
 	argv = ""
 	if (i >= command_argument_count()) return
-	call get_command_argument(i + 1, buffer)
-	argv = trim(buffer)
+	argv = get_arg(i + 1)
 
 end function peek_arg
 
