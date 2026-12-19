@@ -232,16 +232,27 @@
 			},
 			{
 				"if": "matrix.os == 'windows-latest'",
-				"name": "Install OpenBLAS windows",
+				"name": "Install MSYS2 packages windows",
+				"shell": "bash",
 				"run":
 				"
 					# MSYS2 is preinstalled on the runner at C:\\msys64, but \n
-					# not on the PATH.  Its OpenBLAS is built with \n
+					# not on the PATH.  The script retries, since the MSYS2 \n
+					# mirrors sometimes stall.  The next two steps say what \n
+					# each package is for \n
+					bash utils/msys2-install.sh mingw-w64-ucrt-x86_64-openblas mingw-w64-ucrt-x86_64-llvm mingw-w64-ucrt-x86_64-gcc-fortran \n
+				"
+			},
+			{
+				"if": "matrix.os == 'windows-latest'",
+				"name": "Install OpenBLAS windows",
+				"run":
+				"
+					# MSYS2's OpenBLAS is built with \n
 					# DYNAMIC_ARCH (CPU kernel picked at run time, so the \n
 					# shipped binary is portable) and has a static archive \n
 					# with both BLAS and LAPACK.  ucrt64 matches the \n
 					# runner's UCRT mingw gfortran \n
-					C:\\msys64\\usr\\bin\\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-openblas \n
 
 					# fpm.toml's `blas` feature links `-llapack -lblas`, so \n
 					# present the one archive under both names in a private \n
@@ -273,8 +284,8 @@
 					# has (GCC 15.2, mingw-w64 v13), and its archives need fns that only \n
 					# the newer libstdc++.a (std::__get_once_callable) and the newer \n
 					# libucrt.a (__imp__setjmp) have, so linking against the runner's \n
-					# fails with undefined references \n
-					/c/msys64/usr/bin/pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-llvm mingw-w64-ucrt-x86_64-gcc-fortran \n
+					# fails with undefined references.  Both are installed in the \n
+					# \"Install MSYS2 packages windows\" step \n
 
 					# MSYS2 is on the PATH for this step only, for llvm-config and \n
 					# llvm-nm.  This writes build/llvm-static/libLLVM.a and syntran.def \n
@@ -846,13 +857,22 @@
 			},
 			{
 				"if": "matrix.os == 'windows-latest'",
-				"name": "Install LLVM windows",
+				"name": "Install MSYS2 packages windows",
+				"shell": "bash",
 				"run":
 				"
 					# MSYS2's ucrt64 LLVM targets the same C runtime and triple \n
 					# (x86_64-w64-windows-gnu) as the runner's mingw gfortran. \n
-					# The official LLVM installers target MSVC instead \n
-					C:\\msys64\\usr\\bin\\pacman.exe -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-llvm mingw-w64-ucrt-x86_64-openblas \n
+					# The official LLVM installers target MSVC instead.  The \n
+					# script retries, since the MSYS2 mirrors sometimes stall \n
+					bash utils/msys2-install.sh mingw-w64-ucrt-x86_64-llvm mingw-w64-ucrt-x86_64-openblas \n
+				"
+			},
+			{
+				"if": "matrix.os == 'windows-latest'",
+				"name": "Install LLVM windows",
+				"run":
+				"
 
 					# Private dirs on -L, since C:\\msys64\\ucrt64\\lib itself would \n
 					# shadow the toolchain's libgfortran.a.  The LLVM one is an \n
