@@ -2166,6 +2166,28 @@ subroutine unit_test_intr_fns(npass, nfail)
 			.not. diag_has_code(get_diags('enum C{A,B} let x = i64([C.A, C.B]);'), EC_BAD_ARG_TYPE), &
 			diag_has_code(get_diags('let x = std::stack_trace(1, 2);'), EC_TOO_MANY_ARGS), &
 
+			! std::type_of() and std::name_of() are strs that the parser makes
+			eval('std::type_of(1);') == 'i32', &
+			eval('std::type_of([1.0f; 2, 3, 4]);') == '[f32; :, :, :]', &
+			eval('struct P{x: f64} let p = P{x = 1.0}; std::type_of(p);') == 'P', &
+			eval("fn f(a: str, b: bool): i64 {return 0'i64;} std::type_of(f);") == &
+				'fn(str, bool): i64', &
+			eval('let n = 0; fn g(): i32 {n += 1; return n;} std::type_of(g()); n;') == &
+				'0', &
+			eval('let abc = 1; std::name_of(abc);') == 'abc', &
+			eval('struct P{x: f64} let p = P{x = 1.0}; std::name_of(p.x);') == 'x', &
+			eval('fn f(a: &i32) {} std::name_of(f);') == 'f', &
+			eval('struct P{x: f64} std::name_of(P);') == 'P', &
+			eval('enum E{A, B} std::name_of(E) + std::name_of(E.B);') == 'EB', &
+			eval('use std::*; let y = 2; type_of(y) + name_of(y);') == 'i32y', &
+			! ... they're std-only, and type_of() takes a value, not a type
+			diag_has_code(get_diags('let y = 2; type_of(y);'), EC_STD_ONLY_FN), &
+			diag_has_code(get_diags('let y = 2; name_of(y);'), EC_STD_ONLY_FN), &
+			diag_has_code(get_diags('enum E{A} std::type_of(E);'), EC_ENUM_NAME_VALUE), &
+			diag_has_code(get_diags('struct P{x: i32} std::type_of(P);'), EC_UNDECLARE_VAR), &
+			diag_has_code(get_diags('std::type_of(1, 2);'), EC_BAD_ARG_COUNT), &
+			diag_has_code(get_diags('std::name_of();'), EC_BAD_ARG_COUNT), &
+
 			.false.  & ! so I don't have to bother w/ trailing commas
 		]
 
@@ -2227,6 +2249,9 @@ subroutine unit_test_intr_id_coverage(npass, nfail)
 		if (len(key) > 5) then
 			if (key(1:5) == "std::") key = key(6:)
 		end if
+		! The parser replaces a call of these with a str literal, so they
+		! never reach the VM and have no id
+		if (any(key == ["type_of", "name_of"])) cycle
 		tests = [tests, intr_id_from_name(key) /= 0]
 	end do
 
@@ -4652,6 +4677,8 @@ subroutine unit_test_fns(npass, nfail)
 			! The same from a file, with a method call on the result and a chain
 			! of members, which the eval() above doesn't have
 			interpret_file(path//'test-47.syntran', quiet) == 'true', &
+			! std::type_of() and std::name_of()
+			interpret_file(path//'test-48.syntran', quiet) == 'true', &
 			! Regression: a void fn with no explicit `return` used to leave
 			! its implicit-void-return sentinel on top of the fn body's own
 			! stranded block result (block_statement compilation always
@@ -8556,6 +8583,7 @@ subroutine unit_test_modules(npass, nfail)
 			interpret_file(path//'test-fn-diamond-qual.syntran', quiet) == 'true', &
 			interpret_file(path//'test-enum-mod.syntran', quiet) == 'true', &
 			interpret_file(path//'test-enum-mod-qualified.syntran', quiet) == 'true', &
+			interpret_file(path//'test-type-name-of.syntran', quiet) == 'true', &
 			interpret_file(path//'test-qual-assign-ok.syntran', quiet) == 'true', &
 			! Qualified assignment of a different struct/enum type is E48, c.f.
 			! the unqualified struct_cookie/enum_cookie checks
@@ -9679,6 +9707,20 @@ subroutine unit_test_error_codes(npass, nfail)
 			diag_has_code(get_diags('let a = if true 1 else 2;'), EC_UNEXPECTED_TOKEN), &
 			diag_has_code(get_diags('let a = if true {let z = 1} else {2}; z;'), &
 				EC_UNDECLARE_VAR), &
+
+			! E135: std::name_of() of something that isn't a name
+			diag_count_code(get_diags_file(P//'E135-name-of-not-name.syntran'), &
+				EC_NAME_OF_NOT_NAME) == 1, &
+			diag_has_code(get_diags('std::name_of(1 + 2);'), EC_NAME_OF_NOT_NAME), &
+			diag_has_code(get_diags('fn f(): i32 {return 1;} std::name_of(f());'), &
+				EC_NAME_OF_NOT_NAME), &
+			diag_has_code(get_diags('let s = "ab"; std::name_of(s[0]);'), &
+				EC_NAME_OF_NOT_NAME), &
+			diag_has_code(get_diags('struct S {n: i32, fn f(): i32 {return n;}}' &
+				//'let s = S{n = 1}; std::name_of(s.f());'), EC_NAME_OF_NOT_NAME), &
+			! ... and the name has to exist
+			diag_has_code(get_diags('std::name_of(nope);'), EC_UNDECLARE_VAR), &
+			diag_has_code(get_diags('std::name_of(a::b);'), EC_UNDECLARE_VAR), &
 
 			! E130: no valid program is known that the native backend can't compile any
 			! more, so there is no example of it (a `for` over a scalar is reported,
@@ -12035,6 +12077,8 @@ subroutine unit_test_error_locations(npass, nfail)
 				EC_IF_EXPR_NO_ELSE, P//'E133-if-expr-no-else.syntran', 7, 10, 2), &
 			diag_loc_ok(get_diags_file(P//'E134-if-expr-types.syntran'), &
 				EC_IF_EXPR_TYPES, P//'E134-if-expr-types.syntran', 6, 36, 5), &
+			diag_loc_ok(get_diags_file(P//'E135-name-of-not-name.syntran'), &
+				EC_NAME_OF_NOT_NAME, P//'E135-name-of-not-name.syntran', 8, 23, 9), &
 
 			! The source is the exact bytes of the file, so a CRLF reaches the
 			! lexer, and it's one line end, not two.  A lone CR is still one.  The

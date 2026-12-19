@@ -1,0 +1,12 @@
+// E135: name-of-not-name
+// std::name_of() takes a name, like a variable or a member, not an element of
+// an array or another expression
+
+fn main(): i32
+{
+	let scores = [90, 85];
+	println(std::name_of(scores[1]));
+	return 0;
+}
+
+return main();

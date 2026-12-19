@@ -132,6 +132,14 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 
 	call parser%match(lparen_token, lparen)
 
+	! A fn or a struct isn't an expression, and an enum is an array of its
+	! variants, so std::name_of() of one is folded before the args are parsed
+	if (present(module_prefix) .and. .not. is_ufcs) then
+		if (module_prefix == "std" .and. identifier_%text == "name_of") then
+			if (parse_name_of_decl(parser, fn_call)) return
+		end if
+	end if
+
 	do while ( &
 		parser%current_kind() /= rparen_token .and. &
 		parser%current_kind() /= eof_token)
@@ -688,6 +696,15 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 				parser%context(), alias_spans(1), identifier_%text, 0, "value", &
 				"enum", type_name(args%v(1)%val)))
 		end if
+	end if
+
+	! std::type_of() and std::name_of() are known now, so the call is replaced by
+	! a str literal, and the arg is never evaluated
+	if (fn%is_intr .and. any(identifier_%text == ["type_of", "name_of"]) .and. &
+		args%len_ == 1) then
+		call fold_type_name_of(parser, identifier_%text, args%v(1), &
+			alias_spans(1), fn_call)
+		return
 	end if
 
 	! std::move() has the type of its arg, and moves it out of the variable
@@ -1686,6 +1703,134 @@ subroutine check_move_arg(parser, arg, span)
 	end if
 
 end subroutine check_move_arg
+
+!===============================================================================
+
+function parse_name_of_decl(parser, fn_call) result(done)
+
+	! If the arg of std::name_of(), whose `(` is matched, is the name of a fn, a
+	! struct, an enum, or a sibling method, maybe qualified as in `mod::f`, then
+	! match it and the `)`, and make fn_call the str literal of the last name.
+	! Anything else, including a variable, is parsed as an expression by the
+	! caller
+
+	class(parser_t), intent(inout) :: parser
+	type(syntax_node_t), intent(inout) :: fn_call
+	logical :: done
+
+	!********
+
+	character(len = :), allocatable :: name, last
+	integer :: i, k, id_index, io
+	logical :: is_decl, is_loc
+	type(syntax_token_t) :: dummy
+	type(value_t) :: val
+
+	done = .false.
+	if (parser%current_kind() /= identifier_token) return
+
+	k = 0
+	last = parser%peek_text(0)
+	name = last
+	do while (parser%peek_kind(k+1) == double_colon_token .and. &
+		parser%peek_kind(k+2) == identifier_token)
+		last = parser%peek_text(k+2)
+		name = name//"::"//last
+		k = k + 2
+	end do
+	if (parser%peek_kind(k+1) /= rparen_token) return
+
+	if (parser%ipass == 0) then
+		! A fn can be declared later, so pass 0 doesn't check the name, which
+		! pass 1 does, but a variable is still left to the expression parser
+		call parser%search(name, id_index, io, val, is_loc)
+		if (io == exit_success) return
+	else
+		is_decl = parser%fns%find(name) /= 0 .or. parser%structs%exists(name) &
+			.or. parser%enums%exists(name)
+
+		! A sibling method, inside a method
+		if (.not. is_decl .and. k == 0 .and. parser%in_method) is_decl = &
+			parser%fns%find("0"//unqualified_name(parser%method_struct_name) &
+			//"::"//name) /= 0
+
+		if (.not. is_decl) return
+	end if
+
+	do i = 0, k
+		call parser%next(dummy)
+	end do
+	call parser%match(rparen_token, dummy)
+
+	call new_str(last, fn_call)
+	done = .true.
+
+end function parse_name_of_decl
+
+!===============================================================================
+
+subroutine fold_type_name_of(parser, fn_name, arg, span, fn_call)
+
+	! Replace a call of std::type_of() or std::name_of() by the str literal of
+	! the type of its arg, or of the name that it is, which is the last member of
+	! a member chain like `p.pos.x`
+
+	class(parser_t), intent(inout) :: parser
+	character(len = *), intent(in) :: fn_name
+	type(syntax_node_t), intent(in) :: arg
+	type(text_span_t), intent(in) :: span
+	type(syntax_node_t), intent(out) :: fn_call
+
+	!********
+
+	character(len = :), allocatable :: name
+	logical :: ok
+
+	if (fn_name == "type_of") then
+		call new_str(type_name(arg%val), fn_call)
+		return
+	end if
+
+	select case (arg%kind)
+	case (name_expr)
+		ok = .not. allocated(arg%lsubscripts)
+		name = arg%identifier%text
+	case (dot_expr)
+		ok = arg%root_kind == 0 .and. move_chain_plain(arg)
+		name = chain_tail_name(arg)
+	case (fn_ref_expr, enum_access_expr)
+		ok = .true.
+		name = arg%identifier%text
+	case default
+		ok = .false.
+	end select
+
+	if (.not. ok) then
+		call parser%diagnostics%push(err_name_of_not_name(parser%context(), span))
+		fn_call%val%type = unknown_type
+		return
+	end if
+
+	call new_str(name, fn_call)
+
+end subroutine fold_type_name_of
+
+!===============================================================================
+
+recursive function chain_tail_name(node) result(name)
+
+	! The name of the last member of a member chain, like `x` in `p.pos.x`
+
+	type(syntax_node_t), intent(in) :: node
+	character(len = :), allocatable :: name
+
+	if (allocated(node%member)) then
+		name = chain_tail_name(node%member)
+	else
+		name = node%identifier%text
+	end if
+
+end function chain_tail_name
 
 !===============================================================================
 

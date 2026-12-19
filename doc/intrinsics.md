@@ -810,6 +810,35 @@ and an assignment from that temporary still copies once.  It does the move befor
 the rest of the statement runs, so `println(x, std::move(x))` prints `x` empty there,
 unlike in the interpreter.  Use `std::move()` in a statement of its own.
 
+## `name_of`
+```rust
+fn name_of(name: any): str
+```
+
+Return the name of a variable, a struct member, a fn, a struct, an enum, or an
+enum variant, as it's written in the source.  The name is checked when the
+program is parsed, so renaming a variable without updating its `name_of()` is an
+error instead of a stale string.  The arg is never evaluated.  Must be called
+with the `std::` prefix, e.g. `std::name_of(x)`.
+
+The name of a member is the last one of the chain, so `std::name_of(p.pos.x)` is
+`"x"`, and a qualified name like `mod::f` is `"f"`, without the module.  A
+subscript like `a[0]`, a call, or any other expression is an error
+([E135](errors.md#e135----name-of-not-name)).
+
+```rust
+struct Point { x: f64, y: f64 }
+fn dist(p: Point): f64 { return (p.x ** 2 + p.y ** 2) ** 0.5; }
+
+let origin = Point{x = 0.0, y = 0.0};
+println(std::name_of(origin), " ", std::name_of(origin.y));
+// origin y
+println(std::name_of(Point), " ", std::name_of(dist));
+// Point dist
+```
+
+Related functions: [`type_of`](#type_of), [`variant_of`](#variant_of)
+
 ## `norm2`
 ```rust
 fn norm2(array: [any_float; any_rank]): any_float
@@ -1422,6 +1451,30 @@ See also [File handle members](#file-handle-members) for `f.is_open`,
 
 Related functions: [`open`](#open), [`exists`](#exists), [`close`](#close)
 
+## `type_of`
+```rust
+fn type_of(value: any): str
+```
+
+Return the name of the type of `value`, written the way that a type annotation
+is, e.g. `"i32"`, `"[f64; :, :]"`, `"Point"`, or `"fn(i32): bool"`.  A struct or
+an enum from a module is qualified, like `"mod::Point"`.  Syntran is statically
+typed, so the type is known when the program is parsed, and the arg is never
+evaluated: `std::type_of(f())` doesn't call `f`.  It's meant for debugging and
+messages rather than for program logic.  A struct or enum name isn't a value, so
+`std::type_of(Point)` is an error.  Must be called with the `std::` prefix, e.g.
+`std::type_of(x)`.
+
+```rust
+let grid = [0.0; 3, 4];
+println(std::type_of(grid));
+// [f64; :, :]
+println(std::type_of(size(grid, 0)));
+// i64
+```
+
+Related functions: [`name_of`](#name_of), [`variant_of`](#variant_of)
+
 ## `variant_of`
 ```rust
 fn variant_of(e: enum): str
@@ -1443,7 +1496,8 @@ println(std::variant_of(Suit.Clubs));
 // Clubs
 ```
 
-Related functions: [`str`](#str), [`println`](#println), [`i32`](#i32)
+Related functions: [`str`](#str), [`println`](#println), [`i32`](#i32), [`type_of`](#type_of),
+[`name_of`](#name_of)
 
 ## `write`
 ```rust

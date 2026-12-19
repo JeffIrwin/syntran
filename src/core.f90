@@ -302,13 +302,6 @@ module syntran__core_m
 	!    * samples could be updated, e.g. sorting in place would be a lot more
 	!      efficient without copying large array vals in and out.  don't update
 	!      tests though.  if anything, add tests, but don't remove coverage
-	!  - type_of() fn to get type name as str?  could be useful for
-	!    debugging, but I don't want to encourage its use for actual program
-	!    logic. also nameof() to return a variable (or fn or struct) name. c#
-	!    has this
-	!    * also name_of()
-	!    * already did "variant_of()" for enums, as opposed to str(enum) which
-	!      returns "Suit.Heart" rather than just variant_of's "Heart"
 	!  - complex number type(s)
 	!    * basically required for FFT, which could be a fun example/test. see:
 	!        https://github.com/JeffIrwin/numerical-analysis/blob/7067e5fe7d331f817c5c9f9cf922b44af7a18aa9/src/interp.F90#L337

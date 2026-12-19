@@ -887,6 +887,12 @@ The branches of an `if` which is used as a value have different types, or are vo
 
 [Example](../src/tests/test-src/errors/E134-if-expr-types.syntran)
 
+### E135 -- name-of-not-name
+
+The argument of `std::name_of()` isn't a name.  It takes a variable, a member like `p.pos.x`, a fn, a struct, an enum, or an enum variant, but not a subscript like `a[0]`, a call, or another expression.
+
+[Example](../src/tests/test-src/errors/E135-name-of-not-name.syntran)
+
 ## Internal errors
 
 ### I1 -- eval-unary-type

@@ -29,7 +29,7 @@ subroutine declare_io_fns(fns, id_index, fn_array)
 		f32_sca_fn, f32_arr_fn, f64_sca_fn, f64_arr_fn, &
 		open_fn, readln_fn, writeln_fn, eof_fn, close_fn, exit_fn, &
 		getenv_fn, hasenv_fn, system_fn, exists_fn, read_file_fn, variant_of_fn, &
-		try_open_fn, &
+		type_of_fn, name_of_fn, try_open_fn, &
 		print_trace_fn, stack_trace_fn, caller_fn, print_fn, write_fn, format_fn, printf_fn, writef_fn
 
 	! std::read_<type>(): the stub that is registered as the std-only name, then
@@ -551,6 +551,29 @@ subroutine declare_io_fns(fns, id_index, fn_array)
 
 	!********
 
+	! std::type_of(x) is the name of the type of x, e.g. "[f64; :, :]", and
+	! std::name_of(x) is the name of a variable, member, fn, struct, or enum, e.g.
+	! "x".  Both are known at parse time, so the parser replaces the call with a
+	! str literal (see fold_type_name_of() in parse_fn.f90), and the arg is never
+	! evaluated.  These are std-only functions
+	type_of_fn%type%type = str_type
+	allocate(type_of_fn%params(1))
+	allocate(type_of_fn%param_names%v(1))
+	type_of_fn%params(1)%type = any_type
+	type_of_fn%param_names%v(1)%s = "value"
+
+	call fns%insert("std::type_of", type_of_fn, id_index)
+
+	name_of_fn%type%type = str_type
+	allocate(name_of_fn%params(1))
+	allocate(name_of_fn%param_names%v(1))
+	name_of_fn%params(1)%type = any_type
+	name_of_fn%param_names%v(1)%s = "name"
+
+	call fns%insert("std::name_of", name_of_fn, id_index)
+
+	!********
+
 	! std::try_open(filename, mode) is a non-throwing open().  On failure it
 	! returns a closed handle instead of a runtime error; check f.is_open
 	! before using it.  A malformed `mode` is still a runtime error (R6/R7).
@@ -639,7 +662,7 @@ subroutine declare_io_fns(fns, id_index, fn_array)
 			f32_sca_fn, f32_arr_fn, f64_sca_fn, f64_arr_fn, &
 			open_fn, readln_fn, writeln_fn, eof_fn, close_fn, exit_fn, &
 			getenv_fn, hasenv_fn, system_fn, exists_fn, read_file_fn, variant_of_fn, &
-			try_open_fn, &
+			type_of_fn, name_of_fn, try_open_fn, &
 			print_trace_fn, stack_trace_fn, caller_fn, print_fn, write_fn, format_fn, printf_fn, writef_fn, read_fns &
 		]
 
