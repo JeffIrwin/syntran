@@ -139,6 +139,7 @@ module syntran__parse_m
 				parse_enum_cast, &
 				parse_enum_name_expr, &
 				parse_for_statement, &
+				parse_if_expr, &
 				parse_if_statement, &
 				parse_return_statement, &
 				parse_break_statement, &
@@ -375,6 +376,11 @@ module syntran__parse_m
 			class(parser_t) :: parser
 			type(syntax_node_t), intent(out) :: statement
 		end subroutine parse_if_statement
+
+		recursive module subroutine parse_if_expr(parser, expr)
+			class(parser_t) :: parser
+			type(syntax_node_t), intent(out) :: expr
+		end subroutine parse_if_expr
 
 		recursive module subroutine parse_return_statement(parser, statement)
 			class(parser_t) :: parser

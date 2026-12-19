@@ -3699,6 +3699,9 @@ recursive module function emit_expr(em, node) result(s)
 	case (assignment_expr)
 		s = emit_assign_expr(em, node)
 
+	case (if_expr)
+		s = emit_if_expr(em, node)
+
 	case default
 		call em_unsupported(em, 'a `'//kind_name(node%kind)//'`')
 		s = '0'

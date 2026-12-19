@@ -35,7 +35,6 @@ module syntran__core_m
 	!  - sum types? a fn could return e.g. (Value|Error), i.e. discriminated
 	!    union with an implicit tag saying which type the instance actually is,
 	!    and then one of several variants containing the data
-	!  - show --help args in alphabetical order?
 	!  - self-hosted compiler
 	!    * self-host tests need to run on windows too. currently just linux/mac
 	!      iirc
@@ -112,26 +111,6 @@ module syntran__core_m
 	!    * downside, need to update base images periodically for coverage of
 	!      modern toolchains
 	!    * ref https://github.com/szaghi/fortran-toolchains/tree/main
-	!  - declare variable types without initializing them, and/or
-	!    conditional initialization.  Rust discourages mutability, instead
-	!    preferring patterns like this:
-	!
-	!         let x = if condition
-	!         {
-	!             y
-	!         }
-	!         else
-	!         {
-	!             z
-	!         };
-	!
-	!    * may be hard, as it would require checking that the types of both
-	!      condition branches match the LHS type
-	!    * parse_let_expr() would probably parse the RHS with something like
-	!      parse_statement() instead of parse_expr_statement(), peeking for an
-	!      if_keyword first
-	!    * this is just the ternary operator, unless we also extend it to switch
-	!      expressions
 	!  - short circuit logic?
 	!    * useful e.g. for scanning a string, or anything where you need a
 	!      bounds check plus some condition on an array element in the same if
@@ -242,6 +221,7 @@ module syntran__core_m
 	!  - minloc, maxloc, findloc std:: fns
 	!    * useful for aoc
 	!  - possible breaking changes if 2.0 ever happens:
+	!    * unicode strings? index or view?
 	!    * put all current std::* symbols in global namespace (and then anything
 	!      new after 2.0 is still std namespaced)
 	!    * pre-reserve any keywords we might add in 2.1+. unlike std:: fn's,

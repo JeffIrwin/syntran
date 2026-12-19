@@ -334,6 +334,8 @@ module procedure get_all_error_codes
 	call codes%push(EC_NATIVE_UNSUPPORTED)
 	call codes%push(EC_MOVE_NOT_VAR)
 	call codes%push(EC_BREAK_OUTSIDE_LOOP)
+	call codes%push(EC_IF_EXPR_NO_ELSE)
+	call codes%push(EC_IF_EXPR_TYPES)
 	call codes%push(IC_EVAL_UNARY_TYPE)
 	call codes%push(IC_EVAL_BINARY_TYPES)
 	call codes%push(IC_EVAL_LEN_ARRAY)
@@ -1425,6 +1427,27 @@ module procedure err_break_outside_loop
 		//underline(context, span)//" not in a loop"//color_reset
 
 end procedure err_break_outside_loop
+
+!===============================================================================
+
+module procedure err_if_expr_no_else
+
+	err = err_pre(EC_IF_EXPR_NO_ELSE) &
+		//"an `if` which is used as a value has to have an `else`" &
+		//underline(context, span)//" missing `else`"//color_reset
+
+end procedure err_if_expr_no_else
+
+!===============================================================================
+
+module procedure err_if_expr_types
+
+	err = err_pre(EC_IF_EXPR_TYPES) &
+		//"the branches of an `if` expression have types `"//if_type &
+		//"` and `"//else_type//"`, but they must be the same non-void type" &
+		//underline(context, span)//" bad branch type"//color_reset
+
+end procedure err_if_expr_types
 
 !===============================================================================
 

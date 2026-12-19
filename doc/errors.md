@@ -875,6 +875,18 @@ A `break` or `continue` in a fn or method body that isn't inside a `for` or `whi
 
 [Example](../src/tests/test-src/errors/E132-break-outside-loop.syntran)
 
+### E133 -- if-expr-no-else
+
+An `if` which is used as a value, like `let a = if c { 1 };`, has to have an `else`.  Without one, it would have no value when its condition is false.
+
+[Example](../src/tests/test-src/errors/E133-if-expr-no-else.syntran)
+
+### E134 -- if-expr-types
+
+The branches of an `if` which is used as a value have different types, or are void.  Numbers aren't converted, so `if c { 1 } else { 2.0 }` is an error.  Arrays have to have the same element type and rank, but their sizes can differ.
+
+[Example](../src/tests/test-src/errors/E134-if-expr-types.syntran)
+
 ## Internal errors
 
 ### I1 -- eval-unary-type

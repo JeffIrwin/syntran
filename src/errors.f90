@@ -148,6 +148,8 @@ module syntran__errors_m
 		EC_NATIVE_UNSUPPORTED = "E130", &
 		EC_MOVE_NOT_VAR = "E131", &
 		EC_BREAK_OUTSIDE_LOOP = "E132", &
+		EC_IF_EXPR_NO_ELSE = "E133", &
+		EC_IF_EXPR_TYPES = "E134", &
 		IC_EVAL_UNARY_TYPE = "I1", &
 		IC_EVAL_BINARY_TYPES = "I2", &
 		IC_EVAL_LEN_ARRAY = "I3", &
@@ -915,6 +917,19 @@ module syntran__errors_m
 			character(len = :), allocatable :: err
 			character(len = *), intent(in) :: keyword
 		end function err_break_outside_loop
+
+		module function err_if_expr_no_else(context, span) result(err)
+			type(text_context_t) :: context
+			type(text_span_t), intent(in) :: span
+			character(len = :), allocatable :: err
+		end function err_if_expr_no_else
+
+		module function err_if_expr_types(context, span, if_type, else_type) result(err)
+			type(text_context_t) :: context
+			type(text_span_t), intent(in) :: span
+			character(len = :), allocatable :: err
+			character(len = *), intent(in) :: if_type, else_type
+		end function err_if_expr_types
 
 		module function err_native_unsupported(context, span, what) result(err)
 			type(text_context_t) :: context

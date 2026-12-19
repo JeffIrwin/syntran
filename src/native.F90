@@ -1208,6 +1208,12 @@ recursive function may_clobber(node) result(c)
 	if (c) return
 	if (allocated(node%len_))    c = may_clobber(node%len_)
 	if (c) return
+	if (allocated(node%condition)) c = may_clobber(node%condition)
+	if (c) return
+	if (allocated(node%if_clause)) c = may_clobber(node%if_clause)
+	if (c) return
+	if (allocated(node%else_clause)) c = may_clobber(node%else_clause)
+	if (c) return
 
 	if (allocated(node%args)) then
 		do i = 1, size(node%args)
@@ -2097,6 +2103,9 @@ recursive function emit_expr(em, node) result(r)
 	case (assignment_expr)
 		r = emit_assign_val(em, node)
 
+	case (if_expr)
+		r = emit_if_expr(em, node)
+
 	case (let_expr)
 		! A `let` used as a value, like `(let a = 1) + (let b = a)`.  Its value is
 		! the variable it made
@@ -2162,6 +2171,62 @@ recursive function emit_expr(em, node) result(r)
 	if (r%ty == fn_type) r%tname = value_type_name(node%val)
 
 end function emit_expr
+
+!===============================================================================
+
+recursive function emit_if_expr(em, node) result(r)
+
+	! An `if` used as a value.  Each branch stores its value in a stack slot.  A
+	! str, array, or struct is owned by the result, so a branch that only lends
+	! one, like a variable, makes a copy of it
+
+	type(nemitter_t), intent(inout) :: em
+	type(syntax_node_t), intent(in) :: node
+	type(nval_t) :: r
+
+	!********
+
+	integer :: ty
+
+	type(c_ptr) :: then_bb, else_bb, end_bb, slot, ignored
+
+	ty = node%val%type
+	slot = entry_alloca(em, ll_type(em, ty), 'if')
+
+	then_bb = new_block(em, 'ifthen')
+	else_bb = new_block(em, 'ifelse')
+	end_bb  = new_block(em, 'ifend')
+
+	ignored = LLVMBuildCondBr(em%bld, emit_cond(em, node%condition), then_bb, else_bb)
+
+	call LLVMPositionBuilderAtEnd(em%bld, then_bb)
+	call emit_value(node%if_clause)
+
+	call LLVMPositionBuilderAtEnd(em%bld, else_bb)
+	call emit_value(node%else_clause)
+
+	call LLVMPositionBuilderAtEnd(em%bld, end_bb)
+
+	if (ty == array_type) then
+		r = arr_val(c_null_ptr, .true., node%val)
+	else
+		r%ty = ty
+		r%owned = ptr_type(ty)
+	end if
+	r%v = LLVMBuildLoad2(em%bld, ll_type(em, ty), slot, cs(''))
+
+contains
+
+	recursive subroutine emit_value(branch)
+		type(syntax_node_t), intent(in) :: branch
+		type(nval_t) :: v
+		v = emit_expr(em, branch)
+		call own_if_borrowed(em, v)
+		ignored = LLVMBuildStore(em%bld, v%v, slot)
+		ignored = LLVMBuildBr(em%bld, end_bb)
+	end subroutine emit_value
+
+end function emit_if_expr
 
 !===============================================================================
 

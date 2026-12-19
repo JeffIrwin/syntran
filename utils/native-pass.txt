@@ -224,6 +224,7 @@ src/tests/test-src/if-else-statements/test-09.syntran
 src/tests/test-src/if-else-statements/test-10.syntran
 src/tests/test-src/if-else-statements/test-11.syntran
 src/tests/test-src/if-else-statements/test-12.syntran
+src/tests/test-src/if-expr/test-01.syntran
 src/tests/test-src/include/linalg.syntran
 src/tests/test-src/include/str.syntran
 src/tests/test-src/include/subdir/retmod_then_inc.syntran

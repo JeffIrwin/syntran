@@ -805,6 +805,12 @@ recursive module subroutine parse_primary_expr(parser, expr)
 			call parser%match(rparen_token, right)
 			is_ufcs_recv = .true.
 
+		case (if_keyword)
+
+			! An `if` which is used as a value.  A statement that starts with `if`
+			! is parsed by parse_statement() instead
+			call parser%parse_if_expr(expr)
+
 		case (lbracket_token)
 
 			! Brackets are matched within parse_array_expr

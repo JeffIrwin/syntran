@@ -2361,6 +2361,53 @@ end subroutine unit_test_if_else
 
 !===============================================================================
 
+subroutine unit_test_if_expr(npass, nfail)
+
+	implicit none
+
+	integer, intent(inout) :: npass, nfail
+
+	!********
+
+	character(len = *), parameter :: label = 'if expressions'
+
+	! Path to syntran test files from root of repo
+	character(len = *), parameter :: path = 'src/tests/test-src/if-expr/'
+
+	logical, parameter :: quiet = .true.
+	logical, allocatable :: tests(:)
+
+	write(*,*) 'Unit testing '//label//' ...'
+
+	tests = &
+		[   &
+			interpret_file(path//'test-01.syntran', quiet) == 'true', &
+			eval('let a = if true {1} else {2}; a;') == '1', &
+			eval('let a = if false {1} else {2}; a;') == '2', &
+			eval('(if 1 > 2 {"a"} else {"b"});') == 'b', &
+			eval('let x = 3; let a = if x == 1 {10} else if x == 3 {30} else {0}; a;') == '30', &
+			eval('(if true {[1, 2]} else {[3]}) + 1;') == '[2, 3]', &
+			! The branch that isn't taken is not evaluated
+			eval('let a = [1]; let i = 9; let b = if i < 1 {a[i]} else {-1}; b;') == '-1', &
+			eval('let n = 0; let b = if true {0} else {n = 1}; n;') == '0', &
+			eval('let n = 0; let b = if false {0} else {n = 1}; n;') == '1', &
+			! A struct and a null make an optional
+			eval('struct S{v:i32,} let s = S{v=1}; let m = if true {null} else {s}; m == null;') == 'true', &
+			eval('struct S{v:i32,} let s = S{v=1}; let m = if true {s} else {null}; m.v;') == '1', &
+			! A str is copied out of its variable
+			eval('let s = "a"; let t = if true {s} else {"b"}; t += "c"; s + t;') == 'aac', &
+			.false.  & ! so I don't have to bother w/ trailing commas
+		]
+
+	! Trim dummy false element
+	tests = tests(1: size(tests) - 1)
+
+	call unit_test_coda(tests, label, npass, nfail)
+
+end subroutine unit_test_if_expr
+
+!===============================================================================
+
 subroutine unit_test_for_1(npass, nfail)
 
 	implicit none
@@ -9618,6 +9665,21 @@ subroutine unit_test_error_codes(npass, nfail)
 				EC_BREAK_OUTSIDE_LOOP) == 1, &
 			diag_has_code(get_diags('fn f() { continue; }'), EC_BREAK_OUTSIDE_LOOP), &
 
+			! E133, E134: an `if` used as a value
+			diag_count_code(get_diags_file(P//'E133-if-expr-no-else.syntran'), &
+				EC_IF_EXPR_NO_ELSE) == 1, &
+			diag_count_code(get_diags_file(P//'E134-if-expr-types.syntran'), &
+				EC_IF_EXPR_TYPES) == 1, &
+			diag_has_code(get_diags('let a = if true {1} else if true {2};'), EC_IF_EXPR_NO_ELSE), &
+			diag_has_code(get_diags('let a = if true {println()} else {println()};'), &
+				EC_IF_EXPR_TYPES), &
+			diag_has_code(get_diags('let a = if true {[1]} else {[1.0]};'), EC_IF_EXPR_TYPES), &
+			diag_has_code(get_diags('let a = if 1 {1} else {2};'), EC_NON_BOOL_CONDITION), &
+			! ... the braces are required, and a `let` in a branch is scoped to it
+			diag_has_code(get_diags('let a = if true 1 else 2;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('let a = if true {let z = 1} else {2}; z;'), &
+				EC_UNDECLARE_VAR), &
+
 			! E130: no valid program is known that the native backend can't compile any
 			! more, so there is no example of it (a `for` over a scalar is reported,
 			! but the interpreter crashes on it).  std::caller() used to be one
@@ -11969,6 +12031,10 @@ subroutine unit_test_error_locations(npass, nfail)
 				EC_MOVE_NOT_VAR, P//'E131-move-not-variable.syntran', 9, 20, 6), &
 			diag_loc_ok(get_diags_file(P//'E132-break-outside-loop.syntran'), &
 				EC_BREAK_OUTSIDE_LOOP, P//'E132-break-outside-loop.syntran', 14, 3, 5), &
+			diag_loc_ok(get_diags_file(P//'E133-if-expr-no-else.syntran'), &
+				EC_IF_EXPR_NO_ELSE, P//'E133-if-expr-no-else.syntran', 7, 10, 2), &
+			diag_loc_ok(get_diags_file(P//'E134-if-expr-types.syntran'), &
+				EC_IF_EXPR_TYPES, P//'E134-if-expr-types.syntran', 6, 36, 5), &
 
 			! The source is the exact bytes of the file, so a CRLF reaches the
 			! lexer, and it's one line end, not two.  A lone CR is still one.  The
@@ -13000,6 +13066,10 @@ subroutine unit_test_transpile(npass, nfail)
 			index(transpile_src('let f = open("a.bin", "wb"); std::write(f, "a", "b");'), &
 				'rt_write_text') == 0, &
 
+			! An `if` used as a value assigns a temporary ahead of its statement
+			index(transpile_src('let c = true; let a = if c {1} else {2};'), &
+				'if_t1 = 1') > 0, &
+
 			! Nothing is generated for a program with diagnostics
 			transpile_is_empty('let c = std::caller();') &
 		]
@@ -13779,6 +13849,13 @@ subroutine unit_test_native(npass, nfail)
 				//'std::read_f64(f, 2));'), &
 			.not. native_ir_is_empty('writeln(std::OUT, "hi"); let s = readln(); println(eof());'), &
 
+			! An `if` used as a value, which owns a str, array, or struct that it's made
+			! from a variable's
+			.not. native_ir_is_empty('let s = "x"; let a = [1]; let c = true; ' &
+				//'println(if c {s} else {"y"}, if c {a} else {[2]});'), &
+			.not. native_ir_is_empty('struct P{v:i32,} let p = P{v = 1}; ' &
+				//'let m = if true {null} else {p}; println(m == null);'), &
+
 			! A module that is imported twice, directly and through another module, has
 			! each of its fns parsed twice under one name
 			native_file_ok('src/tests/test-src/modules/test-fn-diamond.syntran'), &
@@ -13926,6 +14003,7 @@ subroutine unit_tests(iostat)
 	if (run_group('raw_str')) call unit_test_raw_str(npass, nfail)
 	if (run_group('substr')) call unit_test_substr(npass, nfail)
 	if (run_group('if_else')) call unit_test_if_else(npass, nfail)
+	if (run_group('if_expr')) call unit_test_if_expr(npass, nfail)
 	if (run_group('for_1')) call unit_test_for_1(npass, nfail)
 	if (run_group('for')) call unit_test_for(npass, nfail)
 	if (run_group('while')) call unit_test_while(npass, nfail)

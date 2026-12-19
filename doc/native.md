@@ -193,7 +193,7 @@ The result imports only Windows system DLLs, which CI checks with `objdump -p`.
   reads a consecutive slice of a rank-1 array in place, so it copies no slice and
   makes no array between the operators
 - `if`, `while`, `for` (over a range, an array, or a string), `switch`, `break`,
-  `continue`, and `return`
+  `continue`, and `return`.  An `if` can also be used as a value
 - Functions, including recursion and `&` and `&const` parameters, which can take
   and return numbers, bools, strings, and arrays
 - `use` of other modules

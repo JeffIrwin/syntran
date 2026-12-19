@@ -44,7 +44,8 @@ This is a subset of the language so far:
 - Operators: arithmetic, comparison, logical, bitwise, and matrix multiplication
   (`@`).  They are also elementwise on arrays, and `+` and the comparisons are
   elementwise on arrays of strings
-- `if`, `else if`, `else`, `while`, `for`, `break`, `continue`, `return`
+- `if`, `else if`, `else` (also used as a value), `while`, `for`, `break`,
+  `continue`, `return`
 - `switch`, with value, range, and guard arms, and a `default`.  The subject can
   be a scalar or a whole array
 - Array literals of every form: `[a, b, c]`, `[a: b]`, `[a: step: b]`,

@@ -1,0 +1,10 @@
+// E134: if-expr-types
+// Both branches of an `if` which is used as a value have to be of the same type
+
+fn label(n: i32): str
+{
+	let s = if n == 0 { "none" } else { n };
+	return s;
+}
+
+return label(3);
