@@ -1992,6 +1992,83 @@ Limitations of the current implementation:
   already-declared `fn` can be pointed to.
 - Fn pointers cannot be stored in an array (`E89`).
 
+### Method-call syntax
+
+Any function can be called with dot syntax on its first argument:  `x.f(a, b)`
+is the same as `f(x, a, b)`.  This works for your own functions, for intrinsics,
+and for `std` functions, which don't need a `std::` prefix or a `use` in this
+form.  It saves nesting parentheses, since a chain of calls reads left to
+right:
+<!-- syntran-begin mode=file group=method-sugar -->
+```rust
+fn double(x: i32): i32
+{
+    return x * 2;
+}
+
+fn add(x: i32, y: i32): i32
+{
+    return x + y;
+}
+
+let v = [3, 1, 2];
+
+println(v.size());
+println(v.sum());
+
+// Same as str(add(double(5), 1))
+println((5).double().add(1).str());
+
+// The receiver can also be a literal or a parenthesized expression
+println([1, 2, 3, 4].reshape([2, 2]).shape());
+println("hello".len());
+println((v + v).sum());
+```
+<!-- syntran-expect
+3
+6
+11
+[2, 2]
+5
+12
+-->
+<!-- syntran-end -->
+
+A function whose first parameter is a mutable `&` reference borrows the
+receiver, so the receiver has to be a variable, and it doesn't need an `&` at
+the call site:
+<!-- syntran-begin mode=file group=method-sugar-ref -->
+```rust
+fn bump(x: &i32)
+{
+    x += 1;
+}
+
+let n = 1;
+n.bump();
+n.bump();
+println(n);
+// 3
+```
+<!-- syntran-expect
+3
+-->
+<!-- syntran-end -->
+
+Some details:
+- A struct's [methods](#methods) and members come first, so a free function of
+  the same name as a method is only reachable as `f(x)`.
+- A bare name is looked up as a function, so a variable or a fn pointer named
+  `f` is not called by `x.f()`.  A function from a module that was imported
+  without `::*` is not found either:  call it as `mod::f(x)`.
+- The receiver counts as the first argument in diagnostics, e.g. `E33` for the
+  wrong number of arguments.
+- A numeric literal can't be a receiver without parentheses, since `5.double()`
+  lexes as a malformed float.  Write `(5).double()`.
+- An enum variant (`E.b.f()`) or a struct literal (`P{a = 1}.f()`) can't be a
+  receiver yet.  Assign it to a variable first.
+- The result of a call can't be assigned to, e.g. `v.size() = 3` is an error.
+
 ## Strings, printing, and file output
 
 <!-- TODO: file input -->

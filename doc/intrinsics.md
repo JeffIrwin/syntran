@@ -33,6 +33,12 @@ name must exist in `std`, otherwise it's an error.
 The `use` of a file doesn't carry over to the modules that it imports, or to the
 files that import it.
 
+Every function here can also be called with method syntax on its first argument,
+e.g. `v.size()` instead of `size(v)`, and `v.reshape([2, 3])` instead of
+`std::reshape(v, [2, 3])`, with no prefix or `use` for a `std::` function.  A
+first parameter that is taken by `&` is borrowed from the receiver, which has to
+be a variable.  See [method-call syntax](../README.md#method-call-syntax).
+
 These are the special polymorphic types used in documentation:
 - `any`: any unlimitted primitive, built-in syntran type
 - `any_num`: any numeric type, i.e. `i32`, `i64`, `f32`, or `f64`

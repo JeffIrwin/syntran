@@ -420,6 +420,11 @@ src/tests/test-src/transpile/test-15.syntran
 src/tests/test-src/transpile/test-16.syntran
 src/tests/test-src/transpile/test-17.syntran
 src/tests/test-src/transpile/test-18.syntran
+src/tests/test-src/ufcs/seqmod.syntran
+src/tests/test-src/ufcs/test-01.syntran
+src/tests/test-src/ufcs/test-02.syntran
+src/tests/test-src/ufcs/test-03.syntran
+src/tests/test-src/ufcs/test-04.syntran
 src/tests/test-src/var-scopes/test-01.syntran
 src/tests/test-src/var-scopes/test-02.syntran
 src/tests/test-src/var-scopes/test-03.syntran

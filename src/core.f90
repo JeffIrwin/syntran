@@ -31,11 +31,6 @@ module syntran__core_m
 		syntran_patch =  0
 
 	! TODO:
-	!  - method sugar:
-	!    * for most (?) built-in fns, allow calling as a method in addition to
-	!      calling as a fn, e.g. v.size() besides size(v). this allows callers
-	!      to write their calls with more dot-piping and less nested parens
-	!    * user-defined fns too?
 	!  - sum types? a fn could return e.g. (Value|Error), i.e. discriminated
 	!    union with an implicit tag saying which type the instance actually is,
 	!    and then one of several variants containing the data

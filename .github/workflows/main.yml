@@ -554,9 +554,27 @@
 				}
 			},
 			{
-				# Test the binary artifact that was uploaded by this branch's run
+				# Test the binary artifact that was uploaded by this branch's run.
+				# Looking it up by name right after the upload sometimes fails with
+				# "Artifact not found", since the artifact list is eventually
+				# consistent, so wait and retry once
+				"id": "download-ubuntu",
 				"uses": "actions/download-artifact@v7",
 				"if": "matrix.os == 'ubuntu-24.04'",
+				"continue-on-error": true,
+				"with":
+				{
+					"name": "syntran-ubuntu",
+					"path": "docker/artifact-download",
+				},
+			},
+			{
+				"if": "matrix.os == 'ubuntu-24.04' && steps.download-ubuntu.outcome == 'failure'",
+				"run": "sleep 30",
+			},
+			{
+				"uses": "actions/download-artifact@v7",
+				"if": "matrix.os == 'ubuntu-24.04' && steps.download-ubuntu.outcome == 'failure'",
 				"with":
 				{
 					"name": "syntran-ubuntu",
@@ -617,8 +635,24 @@
 				}
 			},
 			{
-				# Get the binary artifact that was uploaded by this branch's run
+				# Get the binary artifact that was uploaded by this branch's run.
+				# Wait and retry once if it's not found yet, like syntran-ubuntu above
+				"id": "download-linux",
 				"uses": "actions/download-artifact@v7",
+				"continue-on-error": true,
+				"with":
+				{
+					"name": "syntran-linux",
+					"path": "docker/artifact-download",
+				},
+			},
+			{
+				"if": "steps.download-linux.outcome == 'failure'",
+				"run": "sleep 30",
+			},
+			{
+				"uses": "actions/download-artifact@v7",
+				"if": "steps.download-linux.outcome == 'failure'",
 				"with":
 				{
 					"name": "syntran-linux",

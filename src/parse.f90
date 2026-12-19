@@ -178,12 +178,32 @@ module syntran__parse_m
 			logical, intent(in), optional :: no_fn_kw
 		end subroutine parse_fn_declaration
 
-		recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_call)
+		! If `receiver` is present, this is a method-sugar call `recv.name(args)`,
+		! i.e. `name(recv, args)`.  The caller has already consumed `recv.name`,
+		! and `recv_pos`/`recv_len` are the receiver's source span, for diagnostics.
+		! The receiver is moved out
+		recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
+				fn_call, receiver, recv_pos, recv_len)
 			class(parser_t), target :: parser
 			character(len = *), intent(in), optional :: module_prefix
 			type(syntax_token_t), intent(in), optional :: identifier
 			type(syntax_node_t), intent(out) :: fn_call
+			type(syntax_node_t), intent(inout), optional :: receiver
+			integer, intent(in), optional :: recv_pos, recv_len
 		end subroutine parse_fn_call
+
+		! Which fn does the method-sugar call `recv.name(...)` resolve to?  0 for
+		! none, 1 for a fn that is visible by its bare name (user fn, glob import,
+		! legacy intrinsic), 2 for a std-only fn, which is called as `std::name`
+		!
+		! I initially described this feature as "method sugar" without having a
+		! concrete example from other languages, but claude identified it with
+		! the standard terminology "uniform function call syntax" (UFCS)
+		module function ufcs_fn_kind(parser, name) result(kind_)
+			class(parser_t) :: parser
+			character(len = *), intent(in) :: name
+			integer :: kind_
+		end function ufcs_fn_kind
 
 		recursive module subroutine parse_qualified_expr(parser, expr)
 			class(parser_t) :: parser
@@ -438,10 +458,21 @@ module syntran__parse_m
 			type(syntax_node_t), intent(out) :: expr
 		end subroutine parse_name_expr
 
-		recursive module subroutine parse_dot(parser, expr)
+		! `recv_pos` is the source position where `expr` starts, if it isn't
+		! `expr%identifier%pos`, e.g. for a parenthesized or literal receiver
+		recursive module subroutine parse_dot(parser, expr, recv_pos)
 			class(parser_t), target :: parser
 			type(syntax_node_t), intent(inout) :: expr
+			integer, intent(in), optional :: recv_pos
 		end subroutine parse_dot
+
+		! Parses any method-sugar calls `.name(...)` that follow the complete
+		! receiver `expr`, and the member chains after them
+		recursive module subroutine parse_ufcs_tail(parser, expr, recv_pos)
+			class(parser_t), target :: parser
+			type(syntax_node_t), intent(inout) :: expr
+			integer, intent(in), optional :: recv_pos
+		end subroutine parse_ufcs_tail
 
 		recursive module subroutine skip_juxtaposed_arg(parser, skipped)
 			class(parser_t) :: parser
