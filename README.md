@@ -490,43 +490,51 @@ Run `syntran -h` to see a comprehensive listing of syntran command-line argument
         syntran [OPTIONS] -c <CMD>
         syntran help
 
- Options:
+ Modes:
+   -c, --command <CMD>
+           Run program passed in as string
+   -i, --interactive
+           Interpret a file then start an interactive shell
+   -s, --syntax-only
+           Parse and type check without running the program
+   -j, --jit
+           Compile the program just in time with LLVM and run it right away
+   -o, --aot <FILE>
+           Compile the program ahead of time with LLVM to an executable <FILE>
+           (or an object <FILE>.o, or LLVM IR <FILE>.ll)
+   -t, --transpile <FILE>
+           Write the program as Fortran source to <FILE> ('-' for stdout)
+           instead of running it (deprecated)
+
+ Compile options:
+   -b, --bounds-check
+           With --aot or --jit, report an out of bounds subscript as an error
+       --keep-unused-fns
+           With --transpile, also write fns that nothing calls
+
+ Run options:
+       --cd
+           Resolve the script's relative file paths against its own directory
+       --permissive-return
+           Downgrade missing-return errors to warnings
+       --fmax-errors <N>
+           Limit max error messages to <N> [default: 4]
+       -- <ARGS>...
+           Pass remaining arguments to script via std::args()
+
+ Output:
+   -q, --quiet
+           Don't print the banner, only errors and println calls
+       --color <WHEN>
+           Set ANSI text color [possible values: auto, on, off] [default: auto]
+
+ General:
    -h, --help
            Show this help
        --version
            Show version and build details
-   -c, --command <CMD>
-           Run program passed in as string
-       --color <WHEN>
-           Set ANSI text color [possible values: auto, on, off] [default: auto]
-       --fmax-errors <N>
-           Limit max error messages to <N> [default: 4]
-   -i, --interactive
-           Interpret a file then start an interactive shell
-   -q, --quiet
-           Don't print the banner, only errors and println calls
-       --permissive-return
-           Downgrade missing-return errors to warnings
-       --cd
-           Resolve the script's relative file paths against its own directory
-   -s, --syntax-only
-           Parse and type check without running the program
-   -t, --transpile <FILE>
-           Write the program as Fortran source to <FILE> ('-' for stdout)
-           instead of running it (deprecated)
-       --keep-unused-fns
-           With --transpile, also write fns that nothing calls
-   -o, --aot <FILE>
-           Compile the program ahead of time with LLVM to an executable <FILE>
-           (or an object <FILE>.o, or LLVM IR <FILE>.ll)
-   -j, --jit
-           Compile the program just in time with LLVM and run it right away
-   -b, --bounds-check
-           With --aot or --jit, report an out of bounds subscript as an error
        --update
            Update to the latest release, by running `synup update`
-       -- <ARGS>...
-           Pass remaining arguments to script via std::args()
 ```
 <!-- syntran-expect
  syntran X.Y.Z
@@ -534,43 +542,47 @@ Run `syntran -h` to see a comprehensive listing of syntran command-line argument
  Usage: syntran [OPTIONS] [FILE] [-- <ARGS>...]
         syntran [OPTIONS] -c <CMD>
         syntran help
- Options:
+ Modes:
+   -c, --command <CMD>
+           Run program passed in as string
+   -i, --interactive
+           Interpret a file then start an interactive shell
+   -s, --syntax-only
+           Parse and type check without running the program
+   -j, --jit
+           Compile the program just in time with LLVM and run it right away
+   -o, --aot <FILE>
+           Compile the program ahead of time with LLVM to an executable <FILE>
+           (or an object <FILE>.o, or LLVM IR <FILE>.ll)
+   -t, --transpile <FILE>
+           Write the program as Fortran source to <FILE> ('-' for stdout)
+           instead of running it (deprecated)
+ Compile options:
+   -b, --bounds-check
+           With --aot or --jit, report an out of bounds subscript as an error
+       --keep-unused-fns
+           With --transpile, also write fns that nothing calls
+ Run options:
+       --cd
+           Resolve the script's relative file paths against its own directory
+       --permissive-return
+           Downgrade missing-return errors to warnings
+       --fmax-errors <N>
+           Limit max error messages to <N> [default: 4]
+       -- <ARGS>...
+           Pass remaining arguments to script via std::args()
+ Output:
+   -q, --quiet
+           Don't print the banner, only errors and println calls
+       --color <WHEN>
+           Set ANSI text color [possible values: auto, on, off] [default: auto]
+ General:
    -h, --help
            Show this help
        --version
            Show version and build details
-   -c, --command <CMD>
-           Run program passed in as string
-       --color <WHEN>
-           Set ANSI text color [possible values: auto, on, off] [default: auto]
-       --fmax-errors <N>
-           Limit max error messages to <N> [default: 4]
-   -i, --interactive
-           Interpret a file then start an interactive shell
-   -q, --quiet
-           Don't print the banner, only errors and println calls
-       --permissive-return
-           Downgrade missing-return errors to warnings
-       --cd
-           Resolve the script's relative file paths against its own directory
-   -s, --syntax-only
-           Parse and type check without running the program
-   -t, --transpile <FILE>
-           Write the program as Fortran source to <FILE> ('-' for stdout)
-           instead of running it (deprecated)
-       --keep-unused-fns
-           With --transpile, also write fns that nothing calls
-   -o, --aot <FILE>
-           Compile the program ahead of time with LLVM to an executable <FILE>
-           (or an object <FILE>.o, or LLVM IR <FILE>.ll)
-   -j, --jit
-           Compile the program just in time with LLVM and run it right away
-   -b, --bounds-check
-           With --aot or --jit, report an out of bounds subscript as an error
        --update
            Update to the latest release, by running `synup update`
-       -- <ARGS>...
-           Pass remaining arguments to script via std::args()
 -->
 <!-- syntran-end -->
 

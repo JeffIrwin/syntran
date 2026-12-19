@@ -620,40 +620,48 @@ function parse_args() result(args)
 		write(*,*) "       "// &
 			fg_bold_bright_cyan//"syntran help"//color_reset
 		write(*,*)
-		write(*,*) fg_bold_bright_green//"Options:"//color_reset
-		call print_help_opt("-h", "--help", "", "Show this help")
-		call print_help_opt("", "--version", "", "Show version and build details")
+		write(*,*) fg_bold_bright_green//"Modes:"//color_reset
 		call print_help_opt("-c", "--command", "<CMD>", "Run program passed in as string")
-		call print_help_opt("", "--color", "<WHEN>", &
-			"Set ANSI text color [possible values: auto, on, off] [default: auto]")
-		call print_help_opt("", "--fmax-errors", "<N>", &
-			"Limit max error messages to <N> [default: "//str(maxerr_def)//"]")
 		call print_help_opt("-i", "--interactive", "", &
 			"Interpret a file then start an interactive shell")
-		call print_help_opt("-q", "--quiet", "", &
-			"Don't print the banner, only errors and println calls")
-		call print_help_opt("", "--permissive-return", "", &
-			"Downgrade missing-return errors to warnings")
-		call print_help_opt("", "--cd", "", &
-			"Resolve the script's relative file paths against its own directory")
 		call print_help_opt("-s", "--syntax-only", "", &
 			"Parse and type check without running the program")
-		call print_help_opt("-t", "--transpile", "<FILE>", &
-			"Write the program as Fortran source to <FILE> ('-' for stdout)", &
-			"instead of running it (deprecated)")
-		call print_help_opt("", "--keep-unused-fns", "", &
-			"With --transpile, also write fns that nothing calls")
+		call print_help_opt("-j", "--jit", "", &
+			"Compile the program just in time with LLVM and run it right away")
 		call print_help_opt("-o", "--aot", "<FILE>", &
 			"Compile the program ahead of time with LLVM to an executable <FILE>", &
 			"(or an object <FILE>.o, or LLVM IR <FILE>.ll)")
-		call print_help_opt("-j", "--jit", "", &
-			"Compile the program just in time with LLVM and run it right away")
+		call print_help_opt("-t", "--transpile", "<FILE>", &
+			"Write the program as Fortran source to <FILE> ('-' for stdout)", &
+			"instead of running it (deprecated)")
+		write(*,*)
+		write(*,*) fg_bold_bright_green//"Compile options:"//color_reset
 		call print_help_opt("-b", "--bounds-check", "", &
 			"With --aot or --jit, report an out of bounds subscript as an error")
-		call print_help_opt("", "--update", "", &
-			"Update to the latest release, by running `synup update`")
+		call print_help_opt("", "--keep-unused-fns", "", &
+			"With --transpile, also write fns that nothing calls")
+		write(*,*)
+		write(*,*) fg_bold_bright_green//"Run options:"//color_reset
+		call print_help_opt("", "--cd", "", &
+			"Resolve the script's relative file paths against its own directory")
+		call print_help_opt("", "--permissive-return", "", &
+			"Downgrade missing-return errors to warnings")
+		call print_help_opt("", "--fmax-errors", "<N>", &
+			"Limit max error messages to <N> [default: "//str(maxerr_def)//"]")
 		call print_help_opt("", "--", "<ARGS>...", &
 			"Pass remaining arguments to script via std::args()")
+		write(*,*)
+		write(*,*) fg_bold_bright_green//"Output:"//color_reset
+		call print_help_opt("-q", "--quiet", "", &
+			"Don't print the banner, only errors and println calls")
+		call print_help_opt("", "--color", "<WHEN>", &
+			"Set ANSI text color [possible values: auto, on, off] [default: auto]")
+		write(*,*)
+		write(*,*) fg_bold_bright_green//"General:"//color_reset
+		call print_help_opt("-h", "--help", "", "Show this help")
+		call print_help_opt("", "--version", "", "Show version and build details")
+		call print_help_opt("", "--update", "", &
+			"Update to the latest release, by running `synup update`")
 		write(*,*)
 
 		if (.not. args%help) call exit(EXIT_FAILURE)
