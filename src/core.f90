@@ -31,6 +31,7 @@ module syntran__core_m
 		syntran_patch =  0
 
 	! TODO:
+	!  - revamp syntran-explorer with better samples?
 	!  - sum types? a fn could return e.g. (Value|Error), i.e. discriminated
 	!    union with an implicit tag saying which type the instance actually is,
 	!    and then one of several variants containing the data
