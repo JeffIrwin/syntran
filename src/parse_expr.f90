@@ -302,8 +302,11 @@ recursive module subroutine parse_expr_statement(parser, expr)
 			end if
 		end if
 
-		if (.not. is_assignment_op(parser%current_kind())) then
-			! Not an assignment, rewind and let parse_expr handle it.  Also
+		if (.not. is_assignment_op(parser%current_kind()) .or. &
+		    chain_has_call(expr)) then
+			! Not an assignment, rewind and let parse_expr handle it.  A call's
+			! result can't be assigned to, so parse_expr leaves the `=` for an
+			! E20, like `f(x) = 1`.  Also
 			! discard any diagnostics pushed during this speculative parse
 			! (e.g. from parse_subscripts/parse_dot) since parse_expr will
 			! re-parse the same tokens and re-push them, causing duplicates
@@ -524,9 +527,11 @@ recursive module subroutine parse_expr_statement(parser, expr)
 
 		end if
 
-		if (.not. is_assignment_op(parser%current_kind())) then
+		if (.not. is_assignment_op(parser%current_kind()) .or. &
+		    chain_has_call(expr)) then
 			! Rewind and do the default case (same as outside the assignment if
-			! block).  Could use goto or probably refactor somehow
+			! block).  Could use goto or probably refactor somehow.  A call's
+			! result can't be assigned to, c.f. the qualified branch above
 			parser%pos = pos0
 			!print *, "rewinding ********"
 			!print *, 'pos0 = ', pos0
@@ -1532,9 +1537,6 @@ logical function is_ufcs_candidate(parser, expr)
 		! the rest of the chain instead of cascading
 		return
 
-	case (file_type)
-		is_ufcs_candidate = .not. any(name == ["is_open", "eof    ", "name   "])
-
 	case (struct_type)
 		if (.not. allocated(expr%val%struct_name)) return
 		struct_id = parser%structs%find(expr%val%struct_name)
@@ -2021,6 +2023,24 @@ end function is_call_node
 
 !===============================================================================
 
+pure recursive function chain_has_call(node) result(ok)
+
+	! Is there a call anywhere in the dot chain `node`?  Its result is a
+	! temporary, so the chain can't be an assignment target
+
+	type(syntax_node_t), intent(in) :: node
+	logical :: ok
+
+	ok = is_call_node(node) .or. &
+	     any([node%kind, node%root_kind] == fn_call_expr) .or. &
+	     any([node%kind, node%root_kind] == fn_call_intr_expr)
+
+	if (.not. ok .and. allocated(node%member)) ok = chain_has_call(node%member)
+
+end function chain_has_call
+
+!===============================================================================
+
 recursive subroutine splice_chain_root(recv, node, has_meth, meth, meth_struct)
 
 	! node was built by a recursive parse_dot() call on a member fragment, so
@@ -2263,11 +2283,6 @@ recursive subroutine parse_file_member(parser, expr, identifier)
 		call parser%diagnostics%push(err_bad_file_member( &
 			parser%context(), span, identifier%text, expr%identifier%text))
 		expr%val%type = unknown_type   ! prevent cascades later
-
-		! Error recovery for `f.foo(...)`: file handles have no methods
-		if (parser%current_kind() == lparen_token) then
-			call parse_swallow_arg_list(parser)
-		end if
 		return
 	end if
 

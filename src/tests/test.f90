@@ -7555,6 +7555,7 @@ subroutine unit_test_ufcs(npass, nfail)
 			interpret_file(path//'test-01.syntran', quiet) == 'true', &
 			interpret_file(path//'test-02.syntran', quiet) == 'true', &
 			interpret_file(path//'test-03.syntran', quiet) == 'true', &
+			interpret_file(path//'test-04.syntran', quiet) == 'true', &
 
 			eval('let v = [1, 2, 3]; return v.size();', quiet) == '3', &
 			eval('return "abc".len();', quiet) == '3', &
@@ -7587,6 +7588,31 @@ subroutine unit_test_ufcs(npass, nfail)
 			! The receiver is checked as an arg of a format string, and the span
 			! is its own
 			diag_has_code(get_diags('"{} {}".printf(1);'), EC_FORMAT_COUNT), &
+
+			! A qualified call is a receiver too
+			eval('return std::reshape([1, 2, 3, 4], [2, 2]).size();', quiet) == '4', &
+
+			! An intrinsic that is named like a file member
+			eval('let f = open("README.md", "r"); f.readln(); return f.eof();', &
+				quiet) == 'false', &
+
+			! The result of a call can't be assigned to
+			diag_has_code(get_diags(FNS//'let k = 1; k.d() = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags(FNS//'let k = 1; k.d() += 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('let v = [1]; v.size() = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags(FNS//'let v = [1]; v.app(1)[0] = 3;'), &
+				EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('struct S{n:i32, const fn m(): i32 {return n;}}' &
+				//'let s = S{n=1}; s.m() = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags(FNS//'struct S{f:fn(i32):i32,}' &
+				//'let s = S{f=d}; s.f(1) = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('struct S{n:i32,} fn mk(x:i32):S{return S{n=x};}' &
+				//'let x = 1; x.mk().n = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('struct S{n:i32, const fn mk():S{return S{n=7};}' &
+				//'fn g() { mk().n = 3; }}'), EC_UNEXPECTED_TOKEN), &
+
+			! ... but assigning to a member or with a call in a subscript is fine
+			eval('let v = [1, 2]; v[v.size() - 1] = 9; return v[1];', quiet) == '9', &
 
 			.false. &
 		]

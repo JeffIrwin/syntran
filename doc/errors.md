@@ -190,7 +190,9 @@ A variable was referenced before being declared in scope.  May include a "did yo
 
 ### E29 -- undeclare-fn
 
-A function was called before being defined.  May include a "did you mean" suggestion.
+A function was called before being defined.  May include a "did you mean" suggestion.  It's also
+reported for a [method-call](../README.md#method-call-syntax) `x.f()` on a
+receiver that isn't a struct, if there is no function `f`.
 
 [Example](../src/tests/test-src/errors/E29-undeclare-fn.syntran)
 

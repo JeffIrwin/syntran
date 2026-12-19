@@ -2065,6 +2065,9 @@ Some details:
   wrong number of arguments.
 - A numeric literal can't be a receiver without parentheses, since `5.double()`
   lexes as a malformed float.  Write `(5).double()`.
+- An enum variant (`E.b.f()`) or a struct literal (`P{a = 1}.f()`) can't be a
+  receiver yet.  Assign it to a variable first.
+- The result of a call can't be assigned to, e.g. `v.size() = 3` is an error.
 
 ## Strings, printing, and file output
 

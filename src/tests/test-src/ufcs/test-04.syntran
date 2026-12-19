@@ -1,0 +1,11 @@
+// A qualified call can be a method-sugar receiver
+
+use seqmod;
+
+fn inc(x: i32): i32 { return x + 1; }
+
+let a = seqmod::triple(2).inc() == 7;
+let b = seqmod::seq(4).sum() == 6 and seqmod::seq(4).size() == 4;
+let c = std::reshape([1, 2, 3, 4], [2, 2]).shape()[1] == 2;
+
+return all([a, b, c]);

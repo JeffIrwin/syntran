@@ -793,7 +793,7 @@ recursive module subroutine parse_qualified_expr(parser, expr)
 				expr%id_index = id_index
 				expr%module_prefix = module_name
 				call parser%parse_subscripts(expr)
-				call parser%parse_dot(expr)
+				call parser%parse_dot(expr, mod_identifier%pos)
 			else
 				call parser%parse_enum_name_expr(expr, lookup_name)
 				! parse_enum_name_expr() doesn't set expr%identifier when
@@ -826,7 +826,9 @@ recursive module subroutine parse_qualified_expr(parser, expr)
 		if (parser%current_kind() == dot_token .and. &
 				(expr%val%type == struct_type .or. &
 				expr%val%type == unknown_type)) then
-			call parser%parse_dot(expr)
+			call parser%parse_dot(expr, mod_identifier%pos)
+		else if (parser%current_kind() == dot_token) then
+			call parse_ufcs_tail(parser, expr, mod_identifier%pos)
 		end if
 
 	else if (parser%current_kind() == lbrace_token) then
@@ -858,7 +860,7 @@ recursive module subroutine parse_qualified_expr(parser, expr)
 		expr%module_prefix = module_name
 
 		call parser%parse_subscripts(expr)
-		call parser%parse_dot(expr)
+		call parser%parse_dot(expr, mod_identifier%pos)
 	end if
 
 end subroutine parse_qualified_expr
