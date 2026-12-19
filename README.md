@@ -488,7 +488,7 @@ Run `syntran -h` to see a comprehensive listing of syntran command-line argument
 
  Usage: syntran [OPTIONS] [FILE] [-- <ARGS>...]
         syntran [OPTIONS] -c <CMD>
-        syntran help
+        syntran help [OPTION]
 
  Modes:
    -c, --command <CMD>
@@ -529,19 +529,21 @@ Run `syntran -h` to see a comprehensive listing of syntran command-line argument
            Set ANSI text color [possible values: auto, on, off] [default: auto]
 
  General:
-   -h, --help
-           Show this help
+   -h, --help [OPTION]
+           Show this help, or more about one option
        --version
            Show version and build details
        --update
            Update to the latest release, by running `synup update`
+
+ Run `syntran help <OPTION>` for more about one, e.g. `syntran help -c`
 ```
 <!-- syntran-expect
  syntran X.Y.Z
  https://github.com/JeffIrwin/syntran
  Usage: syntran [OPTIONS] [FILE] [-- <ARGS>...]
         syntran [OPTIONS] -c <CMD>
-        syntran help
+        syntran help [OPTION]
  Modes:
    -c, --command <CMD>
            Run program passed in as string
@@ -577,14 +579,19 @@ Run `syntran -h` to see a comprehensive listing of syntran command-line argument
        --color <WHEN>
            Set ANSI text color [possible values: auto, on, off] [default: auto]
  General:
-   -h, --help
-           Show this help
+   -h, --help [OPTION]
+           Show this help, or more about one option
        --version
            Show version and build details
        --update
            Update to the latest release, by running `synup update`
+ Run `syntran help <OPTION>` for more about one, e.g. `syntran help -c`
 -->
 <!-- syntran-end -->
+
+Each option has a page with more details and examples, which any of
+`syntran help -c`, `syntran help command`, `syntran -h -c`, or `syntran -c -h`
+shows.
 
 Although the semantic version is always shown, `--version` shows more details:
 <!-- syntran-begin mode=skip reason="--version output embeds git commit and build date, inherently unstable" -->

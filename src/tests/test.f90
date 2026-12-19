@@ -666,6 +666,35 @@ end subroutine unit_test_bbcode_escape
 
 !===============================================================================
 
+subroutine unit_test_help_topic(npass, nfail)
+
+	! Test help_topic() in src/app.f90, which maps the <OPTION> of `syntran
+	! help <OPTION>`, `syntran -h <OPTION>`, etc. to the option's long name
+
+	use syntran__app_m, only: help_topic
+
+	integer, intent(inout) :: npass, nfail
+
+	call unit_test_coda( [ &
+		help_topic("-c"               ) == "--command"        , &
+		help_topic("--command"        ) == "--command"        , &
+		help_topic("command"          ) == "--command"        , &
+		help_topic("-o"               ) == "--aot"            , &
+		help_topic("aot"              ) == "--aot"            , &
+		help_topic("--keep-unused-fns") == "--keep-unused-fns", &
+		help_topic("--"               ) == "--"               , &
+		help_topic("-h"               ) == "--help"           , &
+		help_topic("help"             ) == "--help"           , &
+		help_topic("c"                ) == ""                 , &
+		help_topic("--lex"            ) == ""                 , &
+		help_topic("main.syntran"     ) == ""                 , &
+		help_topic(""                 ) == ""                   &
+		], "help_topic", npass, nfail)
+
+end subroutine unit_test_help_topic
+
+!===============================================================================
+
 subroutine unit_test_bin_arith(npass, nfail)
 
 	implicit none
@@ -13863,6 +13892,7 @@ subroutine unit_tests(iostat)
 	if (run_group('overload_display_name')) call unit_test_overload_display_name(npass, nfail)
 	if (run_group('unqualified_name')) call unit_test_unqualified_name(npass, nfail)
 	if (run_group('bbcode_escape')) call unit_test_bbcode_escape(npass, nfail)
+	if (run_group('help_topic')) call unit_test_help_topic(npass, nfail)
 	if (run_group('bin_arith')) call unit_test_bin_arith(npass, nfail)
 	if (run_group('paren_arith')) call unit_test_paren_arith(npass, nfail)
 	if (run_group('unary_arith')) call unit_test_unary_arith(npass, nfail)
