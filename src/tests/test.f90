@@ -7593,7 +7593,7 @@ subroutine unit_test_ufcs(npass, nfail)
 			eval('return std::reshape([1, 2, 3, 4], [2, 2]).size();', quiet) == '4', &
 
 			! An intrinsic that is named like a file member
-			eval('let f = open("README.md", "r"); f.readln(); return f.eof();', &
+			eval('let f = open("fpm.toml", "r"); f.readln(); return f.eof();', &
 				quiet) == 'false', &
 
 			! The result of a call can't be assigned to
