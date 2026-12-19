@@ -195,6 +195,10 @@ module syntran__parse_m
 		! Which fn does the method-sugar call `recv.name(...)` resolve to?  0 for
 		! none, 1 for a fn that is visible by its bare name (user fn, glob import,
 		! legacy intrinsic), 2 for a std-only fn, which is called as `std::name`
+		!
+		! I initially described this feature as "method sugar" without having a
+		! concrete example from other languages, but claude identified it with
+		! the standard terminology "uniform function call syntax" (UFCS)
 		module function ufcs_fn_kind(parser, name) result(kind_)
 			class(parser_t) :: parser
 			character(len = *), intent(in) :: name
