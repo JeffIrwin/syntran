@@ -68,7 +68,8 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 
 	type(fn_t), pointer :: fn, method_fn
 
-	type(integer_vector_t) :: pos_args
+	type(integer_vector_t) :: pos_args, arg_ends
+	type(string_vector_t) :: labels
 	type(logical_vector_t) :: is_ref
 
 	type(syntax_node_t) :: arg, self_receiver, member_receiver
@@ -128,6 +129,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 
 	args     = new_syntax_node_vector()
 	pos_args = new_integer_vector()
+	arg_ends = new_integer_vector()
 	is_ref   = new_logical_vector()
 
 	call parser%match(lparen_token, lparen)
@@ -155,6 +157,9 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 		call is_ref%push(arg_is_ref)
 
 		call parser%parse_expr(expr=arg)
+
+		! The last char of the arg, for the label of std::debug()
+		call arg_ends%push(prev_token_end(parser))
 
 		! Check that arg expr is name_expr.  Maybe it can be extended later to
 		! subscript exprs, but for now only names work
@@ -640,9 +645,10 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 
 		! A bare enum name is a special form, only allowed as a value to a
 		! small allowlist of intrinsics that consume the array and return a
-		! non-array (size/str/std::print/println/std::write/writeln) -- everywhere else, including
-		! user fns and any other intrinsic (e.g. std::reshape, which would
-		! just hand the variant array back out), reject it as E99
+		! non-array (size/str/std::print/println/std::write/writeln/
+		! std::debug) -- everywhere else, including user fns and any other
+		! intrinsic (e.g. std::reshape, which would just hand the variant array
+		! back out), reject it as E99
 		if (args%v(i)%is_enum_name) then
 			if (.not. (fn%is_intr .and. ( &
 				identifier_%text == "size"    .or. &
@@ -650,7 +656,8 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 				identifier_%text == "println" .or. &
 				identifier_%text == "print"   .or. &
 				identifier_%text == "writeln" .or. &
-				identifier_%text == "write"))) then
+				identifier_%text == "write"   .or. &
+				identifier_%text == "debug"))) then
 
 				call parser%check_enum_name_value(args%v(i))
 			end if
@@ -736,6 +743,14 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 		call desugar_printf(parser, fn_call, "print", 1)
 	else if (fn%is_intr .and. identifier_%text == "writef") then
 		call desugar_printf(parser, fn_call, "write", 2)
+	else if (fn%is_intr .and. identifier_%text == "debug") then
+		! The label of each arg is its source text.  A receiver comes first
+		labels = new_string_vector()
+		if (is_ufcs) call labels%push(trim(parser%text(recv_pos, recv_pos + recv_len - 1)))
+		do i = 1, arg_ends%len_
+			call labels%push(parser%text(pos_args%v(i), arg_ends%v(i)))
+		end do
+		call desugar_debug(parser, fn_call, labels)
 	end if
 
 	!print *, 'done parsing fn_call'
@@ -1888,6 +1903,137 @@ subroutine desugar_printf(parser, fn_call, new_name, ifmt)
 	end if
 
 end subroutine desugar_printf
+
+!===============================================================================
+
+integer function prev_token_end(parser) result(end_)
+
+	! The char index of the end of the previous token, i.e. the last one of the
+	! expression that was just parsed.  The text of a number token leaves out
+	! a suffix like `'i64` or `f`, so the source is scanned for that instead,
+	! which can't run into a comment like the start of the next token can
+
+	class(parser_t) :: parser
+
+	!********
+
+	character :: c
+	integer :: n
+	type(text_context_t) :: context
+
+	end_ = parser%peek_pos(-1) + len(parser%peek_text(-1)) - 1
+
+	if (.not. any(parser%peek_kind(-1) == &
+		[i32_token, i64_token, f32_token, f64_token])) return
+
+	context = parser%context()
+	n = len(context%text)
+	do while (end_ < n)
+		c = context%text(end_+1: end_+1)
+		if (.not. (is_alphanum(c) .or. c == "_" .or. c == "'" .or. c == ".")) exit
+		end_ = end_ + 1
+	end do
+
+end function prev_token_end
+
+!===============================================================================
+
+function one_line(s) result(r)
+
+	! `s` with each line break, and the blanks around it, replaced by a single
+	! space, for the label of an arg of std::debug() that spans lines
+
+	character(len = *), intent(in) :: s
+	character(len = :), allocatable :: r
+
+	!********
+
+	integer :: i, j, k
+
+	r = ""
+	i = 1
+	do while (i <= len(s))
+		if (s(i:i) /= char(10) .and. s(i:i) /= char(13)) then
+			r = r//s(i:i)
+			i = i + 1
+			cycle
+		end if
+
+		! Drop the blanks before the break, which are already in r, and the
+		! breaks and blanks after it
+		k = len(r)
+		do while (k > 0)
+			if (.not. any(r(k:k) == [" ", char(9)])) exit
+			k = k - 1
+		end do
+		r = r(1: k)
+
+		j = i
+		do while (j <= len(s))
+			if (.not. any(s(j:j) == [" ", char(9), char(10), char(13)])) exit
+			j = j + 1
+		end do
+
+		r = r//" "
+		i = j
+	end do
+
+end function one_line
+
+!===============================================================================
+
+subroutine desugar_debug(parser, fn_call, labels)
+
+	! Rewrite std::debug(a, b) as println("a: T = ", a, "\nb: U = ", b), where
+	! `labels` has the source text of each arg, and T and U are their types.  A
+	! str is quoted, so that an empty one or one with spaces can be seen.
+	! Everything after parsing only sees println()
+
+	class(parser_t), intent(in) :: parser
+	type(syntax_node_t), intent(inout) :: fn_call
+	type(string_vector_t), intent(in) :: labels
+
+	!********
+
+	character(len = :), allocatable :: label
+	integer :: i, j, n
+	logical :: is_str
+	type(syntax_node_t), allocatable :: args(:)
+
+	n = 0
+	do i = 1, size(fn_call%args)
+		n = n + merge(3, 2, fn_call%args(i)%val%type == str_type)
+	end do
+	allocate(args(n))
+
+	j = 0
+	do i = 1, size(fn_call%args)
+		is_str = fn_call%args(i)%val%type == str_type
+
+		label = one_line(labels%v(i)%s)//": "//type_name(fn_call%args(i)%val)//" = "
+		if (i > 1) label = new_line('a')//label
+		if (is_str) label = label//'"'
+
+		j = j + 1
+		call new_str(label, args(j))
+		j = j + 1
+		call syntax_node_move_into(fn_call%args(i), args(j))
+		if (is_str) then
+			j = j + 1
+			call new_str('"', args(j))
+		end if
+	end do
+
+	call move_alloc(args, fn_call%args)
+
+	if (allocated(fn_call%is_ref)) deallocate(fn_call%is_ref)
+	allocate(fn_call%is_ref(n))
+	fn_call%is_ref = .false.
+
+	fn_call%identifier%text = "println"
+	fn_call%id_index = parser%fns%id_at(parser%fns%find("println"))
+
+end subroutine desugar_debug
 
 !===============================================================================
 

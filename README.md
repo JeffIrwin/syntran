@@ -2436,6 +2436,25 @@ bag has  12 items
 
 The format string is checked when the program is parsed.  An array is written as its elements without brackets or commas, which is useful for writing a whole array to a file with one call.
 
+For debugging, [`std::debug()`](doc/intrinsics.md#debug) prints each value with the expression that it came from and its type, one per line:
+
+<!-- syntran-begin mode=file group=std-debug -->
+```rust
+let x = 42;
+let name = "Alice";
+let v = [1, 2, 3];
+std::debug(x, name, v[1: 3], x * 2);
+```
+<!-- syntran-expect
+x: i32 = 42
+name: str = "Alice"
+v[1: 3]: [i32; :] = [2, 3]
+x * 2: i32 = 84
+-->
+<!-- syntran-end -->
+
+[`std::type_of()`](doc/intrinsics.md#type_of) and [`std::name_of()`](doc/intrinsics.md#name_of) give the type and the name of a variable as strings, e.g. `"[i32; :]"` and `"v"`.
+
 Add a `b` to the mode of `open()` to read and write the raw bytes of values, instead of lines of text.  [`std::write()`](doc/intrinsics.md#write) is like `writeln()` without a newline, and [`std::read_i32()`](doc/intrinsics.md#read_i32) and its siblings read a value, or an array of `n` values, back:
 
 <!-- syntran-begin mode=file group=file-binary -->

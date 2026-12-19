@@ -294,6 +294,33 @@ zero-indexed, and a `dim` outside of `0 <= dim < rank` is a runtime error
 
 Related functions: [`any`](#any), [`all`](#all)
 
+## `debug`
+```rust
+fn debug(value: any, ...)
+```
+
+Print each argument on a line of its own, as its source text, its type, and its
+value, like `x: i32 = 42`.  The label is the expression as it's written, so
+`std::debug(p.pos.y, n + 1)` prints `p.pos.y: f64 = ...` and `n + 1: i32 = ...`,
+with an expression that spans lines joined into one.  A `str` is put in quotes,
+so that an empty one or one that ends in a space can be seen, and every other
+value is printed like [`println`](#println) prints it.  Must be called with the
+`std::` prefix, e.g. `std::debug(x)`, or with method syntax, e.g. `x.debug()`.
+
+```rust
+let x = 42;
+let name = "Alice";
+std::debug(x, name, x * 2);
+// x: i32 = 42
+// name: str = "Alice"
+// x * 2: i32 = 84
+```
+
+The parser rewrites the call as a `println()`, so it costs nothing more than
+one, and it works the same way in every backend.
+
+Related functions: [`println`](#println), [`type_of`](#type_of), [`name_of`](#name_of)
+
 ## `dot`
 ```rust
 fn dot(vector_a: [any_num; :], vector_b: [any_num; :]): any_num
@@ -837,7 +864,7 @@ println(std::name_of(Point), " ", std::name_of(dist));
 // Point dist
 ```
 
-Related functions: [`type_of`](#type_of), [`variant_of`](#variant_of)
+Related functions: [`type_of`](#type_of), [`variant_of`](#variant_of), [`debug`](#debug)
 
 ## `norm2`
 ```rust
@@ -1473,7 +1500,7 @@ println(std::type_of(size(grid, 0)));
 // i64
 ```
 
-Related functions: [`name_of`](#name_of), [`variant_of`](#variant_of)
+Related functions: [`name_of`](#name_of), [`variant_of`](#variant_of), [`debug`](#debug)
 
 ## `variant_of`
 ```rust

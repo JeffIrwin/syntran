@@ -29,7 +29,7 @@ subroutine declare_io_fns(fns, id_index, fn_array)
 		f32_sca_fn, f32_arr_fn, f64_sca_fn, f64_arr_fn, &
 		open_fn, readln_fn, writeln_fn, eof_fn, close_fn, exit_fn, &
 		getenv_fn, hasenv_fn, system_fn, exists_fn, read_file_fn, variant_of_fn, &
-		type_of_fn, name_of_fn, try_open_fn, &
+		type_of_fn, name_of_fn, debug_fn, try_open_fn, &
 		print_trace_fn, stack_trace_fn, caller_fn, print_fn, write_fn, format_fn, printf_fn, writef_fn
 
 	! std::read_<type>(): the stub that is registered as the std-only name, then
@@ -572,6 +572,19 @@ subroutine declare_io_fns(fns, id_index, fn_array)
 
 	call fns%insert("std::name_of", name_of_fn, id_index)
 
+	! std::debug(x, ...) prints each arg on its own line as `x: i32 = 42`, with
+	! the source text of the arg and its type.  The parser rewrites the call as
+	! a println() (see desugar_debug() in parse_fn.f90).  This is an std-only
+	! function
+	debug_fn%type%type = void_type
+	allocate(debug_fn%params(0))
+	allocate(debug_fn%param_names%v(0))
+	debug_fn%variadic_min  = 1
+	debug_fn%variadic_type = any_type
+	debug_fn%variadic_name = "value"
+
+	call fns%insert("std::debug", debug_fn, id_index)
+
 	!********
 
 	! std::try_open(filename, mode) is a non-throwing open().  On failure it
@@ -662,7 +675,7 @@ subroutine declare_io_fns(fns, id_index, fn_array)
 			f32_sca_fn, f32_arr_fn, f64_sca_fn, f64_arr_fn, &
 			open_fn, readln_fn, writeln_fn, eof_fn, close_fn, exit_fn, &
 			getenv_fn, hasenv_fn, system_fn, exists_fn, read_file_fn, variant_of_fn, &
-			type_of_fn, name_of_fn, try_open_fn, &
+			type_of_fn, name_of_fn, debug_fn, try_open_fn, &
 			print_trace_fn, stack_trace_fn, caller_fn, print_fn, write_fn, format_fn, printf_fn, writef_fn, read_fns &
 		]
 

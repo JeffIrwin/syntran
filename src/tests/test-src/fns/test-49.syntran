@@ -1,0 +1,62 @@
+// std::debug() prints each arg on its own line, as its source text, its type,
+// and its value, e.g. `x: i32 = 42`.  The parser rewrites it as a println(),
+// and the backends' tests diff this output against the interpreter's
+
+enum Suit
+{
+	Hearts,
+	Clubs,
+}
+
+struct Pos
+{
+	x: i32,
+	y: i32,
+}
+
+struct Player
+{
+	name: str,
+	pos: Pos,
+
+	const fn show()
+	{
+		// A member through the implicit self, and a receiver
+		std::debug(name);
+		pos.debug();
+	}
+}
+
+fn show_param(grid: [i32; :, :])
+{
+	std::debug(grid);
+}
+
+let x = 42;
+let big = 7'i64;
+let flag = true;
+let s = "hello world";
+let v = [1, 2, 3];
+let p = Player{name = "Alice", pos = Pos{x = 1, y = 2}};
+
+std::debug(x);
+std::debug(big, flag);
+std::debug(s, "", ["a", "b"]);
+std::debug(v, v[1: 3]);
+std::debug(p.pos.y, p);
+std::debug(Suit.Clubs, Suit);
+std::debug(x +
+	1);
+std::debug(x * 2, // a comment isn't in the label
+	big + 1'i64);
+
+p.show();
+show_param([0; 2, 2]);
+x.debug();
+
+{
+	use std::*;
+	debug(size(v));
+}
+
+return true;

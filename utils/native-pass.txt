@@ -204,6 +204,7 @@ src/tests/test-src/fns/test-44.syntran
 src/tests/test-src/fns/test-45.syntran
 src/tests/test-src/fns/test-46.syntran
 src/tests/test-src/fns/test-48.syntran
+src/tests/test-src/fns/test-49.syntran
 src/tests/test-src/for-loops/test-01.syntran
 src/tests/test-src/for-loops/test-02.syntran
 src/tests/test-src/for-loops/test-03.syntran

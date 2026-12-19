@@ -2187,6 +2187,11 @@ subroutine unit_test_intr_fns(npass, nfail)
 			diag_has_code(get_diags('struct P{x: i32} std::type_of(P);'), EC_UNDECLARE_VAR), &
 			diag_has_code(get_diags('std::type_of(1, 2);'), EC_BAD_ARG_COUNT), &
 			diag_has_code(get_diags('std::name_of();'), EC_BAD_ARG_COUNT), &
+			! std::debug() is std-only too, and it takes at least one value
+			diag_has_code(get_diags('let y = 2; debug(y);'), EC_STD_ONLY_FN), &
+			diag_has_code(get_diags('std::debug();'), EC_TOO_FEW_ARGS), &
+			diag_has_code(get_diags('fn f() {} std::debug(f());'), EC_VOID_ARG), &
+			diag_has_code(get_diags('let y = std::debug(1);'), EC_VOID_ASSIGN), &
 
 			.false.  & ! so I don't have to bother w/ trailing commas
 		]
@@ -2249,9 +2254,9 @@ subroutine unit_test_intr_id_coverage(npass, nfail)
 		if (len(key) > 5) then
 			if (key(1:5) == "std::") key = key(6:)
 		end if
-		! The parser replaces a call of these with a str literal, so they
-		! never reach the VM and have no id
-		if (any(key == ["type_of", "name_of"])) cycle
+		! The parser replaces a call of these with a str literal, or with
+		! println() for debug(), so they never reach the VM and have no id
+		if (any(key == [character(len = 7) :: "type_of", "name_of", "debug"])) cycle
 		tests = [tests, intr_id_from_name(key) /= 0]
 	end do
 
@@ -4679,6 +4684,9 @@ subroutine unit_test_fns(npass, nfail)
 			interpret_file(path//'test-47.syntran', quiet) == 'true', &
 			! std::type_of() and std::name_of()
 			interpret_file(path//'test-48.syntran', quiet) == 'true', &
+			! std::debug(), which prints, so its output is checked by the parse_dump
+			! tests and diffed against the backends' by utils/test-transpile.sh
+			interpret_file(path//'test-49.syntran', quiet) == 'true', &
 			! Regression: a void fn with no explicit `return` used to leave
 			! its implicit-void-return sentinel on top of the fn body's own
 			! stranded block result (block_statement compilation always
@@ -8442,6 +8450,38 @@ subroutine unit_test_parse_dump(npass, nfail)
 			! With a diagnostic there's only its code, and no tree
 			parse_dump_str('$', 'a') == &
 				'diag E19'//lf, &
+
+			! std::debug() is a println() of each arg's source text, type, and
+			! value, on lines of their own.  A str is quoted, and the suffix of a
+			! number is in its source text
+			parse_dump_str("std::debug(7'i64, ""a"");", 'a') == &
+				'root translation_unit type=unknown'//lf// &
+				'  members[0] fn_call_intr_expr id=println@5 type=void ref=----- pos=0 prefix=std'//lf// &
+				"    args[0] literal_expr type=str val=7'i64: i64 = "//lf// &
+				'    args[1] literal_expr type=i64 val=7'//lf// &
+				'    args[2] literal_expr type=str val=\n"a": str = "'//lf// &
+				'    args[3] literal_expr type=str val=a'//lf// &
+				'    args[4] literal_expr type=str val="'//lf, &
+
+			! ... a receiver, a member chain, and an expression over lines, which
+			! is one line in the label
+			parse_dump_str('let v = [1]; v.debug();', 'a') == &
+				'root translation_unit type=unknown'//lf// &
+				'  members[0] let_expr id=v@4 op==@6 type=[i32; :] slot=g4 pos=0'//lf// &
+				'    right array_expr type=[i32; :]'//lf// &
+				'      elems[0] literal_expr type=i32 val=1'//lf// &
+				'  members[1] fn_call_intr_expr id=println@15 type=void ref=-- pos=13 prefix=std'//lf// &
+				'    args[0] literal_expr type=str val=v: [i32; :] = '//lf// &
+				'    args[1] name_expr id=v@13 type=[i32; :] slot=g4'//lf, &
+			index(parse_dump_str('struct P{x: f64} let p = P{x = 1.0};' &
+				//'std::debug(p.x * 2.0);', 'a'), &
+				'val=p.x * 2.0: f64 = '//lf) > 0, &
+			index(parse_dump_str('let x = 1; std::debug(x +'//lf//char(9)//'  1, // c' &
+				//lf//'x);', 'a'), &
+				'val=x + 1: i32 = '//lf) > 0, &
+			index(parse_dump_str('let x = 1; std::debug(x +'//lf//char(9)//'  1, // c' &
+				//lf//'x);', 'a'), &
+				'val=\nx: i32 = '//lf) > 0, &
 
 			.false.  & ! so I don't have to bother w/ trailing commas
 		]
