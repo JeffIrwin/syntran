@@ -402,7 +402,6 @@ module syntran__core_m
 	!      + rank. might seem unnecessary but reshape() can (?) create arrays of
 	!        unknown rank at parse time
 	!      + pack/spread/unpack
-	!      + ternary operator or merge() ?
 	!      + rng?
 	!    * done:
 	!      + reshape, transpose, shape
