@@ -160,6 +160,8 @@ src/tests/test-src/fns/test-43.syntran
 src/tests/test-src/fns/test-44.syntran
 src/tests/test-src/fns/test-45.syntran
 src/tests/test-src/fns/test-46.syntran
+src/tests/test-src/fns/test-48.syntran
+src/tests/test-src/fns/test-49.syntran
 src/tests/test-src/for-loops/test-01.syntran
 src/tests/test-src/for-loops/test-02.syntran
 src/tests/test-src/for-loops/test-03.syntran
@@ -181,6 +183,7 @@ src/tests/test-src/if-else-statements/test-09.syntran
 src/tests/test-src/if-else-statements/test-10.syntran
 src/tests/test-src/if-else-statements/test-11.syntran
 src/tests/test-src/if-else-statements/test-12.syntran
+src/tests/test-src/if-expr/test-01.syntran
 src/tests/test-src/include/linalg.syntran
 src/tests/test-src/include/str.syntran
 src/tests/test-src/include/subdir/subsubdir/test-04-inc.syntran
@@ -279,6 +282,7 @@ src/tests/test-src/modules/test-struct-mod-qualified-annot.syntran
 src/tests/test-src/modules/test-struct-mod-qualified.syntran
 src/tests/test-src/modules/test-struct-mod.syntran
 src/tests/test-src/modules/test-struct-transitive.syntran
+src/tests/test-src/modules/test-type-name-of.syntran
 src/tests/test-src/modules/utils.syntran
 src/tests/test-src/move/test-01.syntran
 src/tests/test-src/move/test-02.syntran

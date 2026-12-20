@@ -875,6 +875,30 @@ A `break` or `continue` in a fn or method body that isn't inside a `for` or `whi
 
 [Example](../src/tests/test-src/errors/E132-break-outside-loop.syntran)
 
+### E133 -- if-expr-no-else
+
+An `if` which is used as a value, like `let a = if c { 1 };`, has to have an `else`.  Without one, it would have no value when its condition is false.
+
+[Example](../src/tests/test-src/errors/E133-if-expr-no-else.syntran)
+
+### E134 -- if-expr-types
+
+The branches of an `if` which is used as a value have different types, or are void.  Numbers aren't converted, so `if c { 1 } else { 2.0 }` is an error.  Arrays have to have the same element type and rank, but their sizes can differ.
+
+[Example](../src/tests/test-src/errors/E134-if-expr-types.syntran)
+
+### E135 -- name-of-not-name
+
+The argument of `std::name_of()` isn't a name.  It takes a variable, a member like `p.pos.x`, a fn, a struct, an enum, or an enum variant, but not a subscript like `a[0]`, a call, or another expression.
+
+[Example](../src/tests/test-src/errors/E135-name-of-not-name.syntran)
+
+### E136 -- type-of-let
+
+The argument of `std::type_of()` has a `let` in it, like `std::type_of((let x = 1))`.  The argument is never evaluated, so the variable would be declared but never initialized.
+
+[Example](../src/tests/test-src/errors/E136-type-of-let.syntran)
+
 ## Internal errors
 
 ### I1 -- eval-unary-type

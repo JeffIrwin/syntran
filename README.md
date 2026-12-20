@@ -678,6 +678,38 @@ true
 
 When the clause of the if statement is only a single statement, braces `{}` are optional.
 
+An `if` can also be used as a value, like the ternary operator `c ? a : b` in C:
+
+<!-- syntran-begin mode=repl group=if-expr -->
+```rust
+fn describe(n: i32): str
+{
+    return if n == 0 { "none" } else if n == 1 { "one" } else { "many" };
+}
+
+let x = -3;
+let sign = if x < 0 { -1 } else { 1 };
+println(sign);
+println(describe(1), " ", describe(5));
+
+// Only the branch that's taken is evaluated, so this doesn't go out of bounds
+let v = [1, 2, 3];
+let i = 7;
+println(if i < size(v, 0) { v[i] } else { 0 });
+```
+<!-- syntran-expect
+-3
+-1
+-1
+one many
+[1, 2, 3]
+7
+0
+-->
+<!-- syntran-end -->
+
+Such an `if` has to have an `else`, and both of its branches have to be of the same type, without any conversion between number types.  Each branch is a single value in braces, without a `;`.  The braces are required, even though they're optional for an `if` statement, because a value like `-1` or `[1, 2]` would otherwise continue the condition.  An `if` at the start of a statement is always an `if` statement.  In the middle of an expression, it binds as tightly as a name does, so `if c { 1 } else { 2 } + 3` adds 3 to either value.  `switch` can't be used as a value.
+
 The bounds of for loops, like ranges in Rust and Python, are inclusive of the starting bound and exclusive of the ending bound:
 <!-- syntran-begin mode=repl group=for-basic -->
 ```cpp
@@ -2403,6 +2435,25 @@ bag has  12 items
 [`std::printf()`](doc/intrinsics.md#printf) is `std::print(std::format(...))`, and [`std::writef()`](doc/intrinsics.md#writef) is `std::write(f, std::format(...))` for files.  They don't add a newline, but the format string can have one: `\n`, `\t`, `\r`, and `\\` are escapes for a newline, tab, carriage return, and backslash.  Only format strings decode escapes.  An ordinary string like `"a\nb"` keeps its backslash.
 
 The format string is checked when the program is parsed.  An array is written as its elements without brackets or commas, which is useful for writing a whole array to a file with one call.
+
+For debugging, [`std::debug()`](doc/intrinsics.md#debug) prints each value with the expression that it came from and its type, one per line:
+
+<!-- syntran-begin mode=file group=std-debug -->
+```rust
+let x = 42;
+let name = "Alice";
+let v = [1, 2, 3];
+std::debug(x, name, v[1: 3], x * 2);
+```
+<!-- syntran-expect
+x: i32 = 42
+name: str = "Alice"
+v[1: 3]: [i32; :] = [2, 3]
+x * 2: i32 = 84
+-->
+<!-- syntran-end -->
+
+[`std::type_of()`](doc/intrinsics.md#type_of) and [`std::name_of()`](doc/intrinsics.md#name_of) give the type and the name of a variable as strings, e.g. `"[i32; :]"` and `"v"`.
 
 Add a `b` to the mode of `open()` to read and write the raw bytes of values, instead of lines of text.  [`std::write()`](doc/intrinsics.md#write) is like `writeln()` without a newline, and [`std::read_i32()`](doc/intrinsics.md#read_i32) and its siblings read a value, or an array of `n` values, back:
 

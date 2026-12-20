@@ -294,6 +294,33 @@ zero-indexed, and a `dim` outside of `0 <= dim < rank` is a runtime error
 
 Related functions: [`any`](#any), [`all`](#all)
 
+## `debug`
+```rust
+fn debug(value: any, ...)
+```
+
+Print each argument on a line of its own, as its source text, its type, and its
+value, like `x: i32 = 42`.  The label is the expression as it's written, so
+`std::debug(p.pos.y, n + 1)` prints `p.pos.y: f64 = ...` and `n + 1: i32 = ...`,
+with an expression that spans lines joined into one.  A `str` is put in quotes,
+so that an empty one or one that ends in a space can be seen, and every other
+value is printed like [`println`](#println) prints it.  Must be called with the
+`std::` prefix, e.g. `std::debug(x)`, or with method syntax, e.g. `x.debug()`.
+
+```rust
+let x = 42;
+let name = "Alice";
+std::debug(x, name, x * 2);
+// x: i32 = 42
+// name: str = "Alice"
+// x * 2: i32 = 84
+```
+
+The parser rewrites the call as a `println()`, so it costs nothing more than
+one, and it works the same way in every backend.
+
+Related functions: [`println`](#println), [`type_of`](#type_of), [`name_of`](#name_of)
+
 ## `dot`
 ```rust
 fn dot(vector_a: [any_num; :], vector_b: [any_num; :]): any_num
@@ -809,6 +836,35 @@ The Fortran backend (`--transpile`) moves it with `move_alloc()` into a temporar
 and an assignment from that temporary still copies once.  It does the move before
 the rest of the statement runs, so `println(x, std::move(x))` prints `x` empty there,
 unlike in the interpreter.  Use `std::move()` in a statement of its own.
+
+## `name_of`
+```rust
+fn name_of(name: any): str
+```
+
+Return the name of a variable, a struct member, a fn, a struct, an enum, or an
+enum variant, as it's written in the source.  The name is checked when the
+program is parsed, so renaming a variable without updating its `name_of()` is an
+error instead of a stale string.  The arg is never evaluated.  Must be called
+with the `std::` prefix, e.g. `std::name_of(x)`.
+
+The name of a member is the last one of the chain, so `std::name_of(p.pos.x)` is
+`"x"`, and a qualified name like `mod::f` is `"f"`, without the module.  A
+subscript like `a[0]`, a call, or any other expression is an error
+([E135](errors.md#e135----name-of-not-name)).
+
+```rust
+struct Point { x: f64, y: f64 }
+fn dist(p: Point): f64 { return (p.x ** 2 + p.y ** 2) ** 0.5; }
+
+let origin = Point{x = 0.0, y = 0.0};
+println(std::name_of(origin), " ", std::name_of(origin.y));
+// origin y
+println(std::name_of(Point), " ", std::name_of(dist));
+// Point dist
+```
+
+Related functions: [`type_of`](#type_of), [`variant_of`](#variant_of), [`debug`](#debug)
 
 ## `norm2`
 ```rust
@@ -1422,6 +1478,31 @@ See also [File handle members](#file-handle-members) for `f.is_open`,
 
 Related functions: [`open`](#open), [`exists`](#exists), [`close`](#close)
 
+## `type_of`
+```rust
+fn type_of(value: any): str
+```
+
+Return the name of the type of `value`, written the way that a type annotation
+is, e.g. `"i32"`, `"[f64; :, :]"`, `"Point"`, or `"fn(i32): bool"`.  A struct or
+an enum from a module is qualified, like `"mod::Point"`.  Syntran is statically
+typed, so the type is known when the program is parsed, and the arg is never
+evaluated: `std::type_of(f())` doesn't call `f`, and a `let` in the arg is an
+error ([E136](errors.md#e136----type-of-let)).  It's meant for debugging and
+messages rather than for program logic.  A struct or enum name isn't a value, so
+`std::type_of(Point)` is an error.  Must be called with the `std::` prefix, e.g.
+`std::type_of(x)`.
+
+```rust
+let grid = [0.0; 3, 4];
+println(std::type_of(grid));
+// [f64; :, :]
+println(std::type_of(size(grid, 0)));
+// i64
+```
+
+Related functions: [`name_of`](#name_of), [`variant_of`](#variant_of), [`debug`](#debug)
+
 ## `variant_of`
 ```rust
 fn variant_of(e: enum): str
@@ -1443,7 +1524,8 @@ println(std::variant_of(Suit.Clubs));
 // Clubs
 ```
 
-Related functions: [`str`](#str), [`println`](#println), [`i32`](#i32)
+Related functions: [`str`](#str), [`println`](#println), [`i32`](#i32), [`type_of`](#type_of),
+[`name_of`](#name_of)
 
 ## `write`
 ```rust

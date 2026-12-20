@@ -358,6 +358,14 @@ module syntran__transpile_m
 			type(syntax_node_t), intent(in) :: node
 		end subroutine emit_assign
 
+		! An `if` used as a value.  It is hoisted ahead of its statement, as an
+		! `if` that assigns a temporary, whose name is returned
+		recursive module function emit_if_expr(em, node) result(s)
+			type(emitter_t), intent(inout) :: em
+			type(syntax_node_t), intent(in) :: node
+			character(len = :), allocatable :: s
+		end function emit_if_expr
+
 		! Fortran designator of a variable reference, which may be subscripted:
 		! the name_expr of an expression, or the target of an assignment_expr.
 		! With `hoist`, subscripts that aren't trivial are evaluated into

@@ -1,0 +1,14 @@
+// E133: if-expr-no-else
+// An `if` which is used as a value has to have an `else`, or it would have no
+// value when its condition is false
+
+fn sign(x: i32): i32
+{
+	let s = if x < 0
+	{
+		-1
+	};
+	return s;
+}
+
+return sign(-3);
