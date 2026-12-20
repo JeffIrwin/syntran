@@ -1989,15 +1989,18 @@ integer function prev_token_end(parser) result(end_)
 	!********
 
 	character :: c
-	integer :: n
+	integer :: iu, n
 
 	end_ = parser%peek_pos(-1) + len(parser%peek_text(-1)) - 1
 
 	if (.not. any(parser%peek_kind(-1) == &
 		[i32_token, i64_token, f32_token, f64_token])) return
 
-	! The text is read in place, since parser%context() copies all of it
-	associate (text => parser%contexts%v(parser%current_unit())%text)
+	! The text is read in place, since parser%context() copies all of it.  The
+	! unit is a variable because older gfortran rejects a type-bound call in an
+	! associate selector
+	iu = parser%current_unit()
+	associate (text => parser%contexts%v(iu)%text)
 	n = len(text)
 	do while (end_ < n)
 		c = text(end_+1: end_+1)
