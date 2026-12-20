@@ -893,6 +893,12 @@ The argument of `std::name_of()` isn't a name.  It takes a variable, a member li
 
 [Example](../src/tests/test-src/errors/E135-name-of-not-name.syntran)
 
+### E136 -- type-of-let
+
+The argument of `std::type_of()` has a `let` in it, like `std::type_of((let x = 1))`.  The argument is never evaluated, so the variable would be declared but never initialized.
+
+[Example](../src/tests/test-src/errors/E136-type-of-let.syntran)
+
 ## Internal errors
 
 ### I1 -- eval-unary-type

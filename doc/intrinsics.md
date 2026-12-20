@@ -1487,7 +1487,8 @@ Return the name of the type of `value`, written the way that a type annotation
 is, e.g. `"i32"`, `"[f64; :, :]"`, `"Point"`, or `"fn(i32): bool"`.  A struct or
 an enum from a module is qualified, like `"mod::Point"`.  Syntran is statically
 typed, so the type is known when the program is parsed, and the arg is never
-evaluated: `std::type_of(f())` doesn't call `f`.  It's meant for debugging and
+evaluated: `std::type_of(f())` doesn't call `f`, and a `let` in the arg is an
+error ([E136](errors.md#e136----type-of-let)).  It's meant for debugging and
 messages rather than for program logic.  A struct or enum name isn't a value, so
 `std::type_of(Point)` is an error.  Must be called with the `std::` prefix, e.g.
 `std::type_of(x)`.

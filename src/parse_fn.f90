@@ -159,7 +159,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
 		call parser%parse_expr(expr=arg)
 
 		! The last char of the arg, for the label of std::debug()
-		call arg_ends%push(prev_token_end(parser))
+		if (identifier_%text == "debug") call arg_ends%push(prev_token_end(parser))
 
 		! Check that arg expr is name_expr.  Maybe it can be extended later to
 		! subscript exprs, but for now only names work
@@ -1802,6 +1802,13 @@ subroutine fold_type_name_of(parser, fn_name, arg, span, fn_call)
 	logical :: ok
 
 	if (fn_name == "type_of") then
+		! The arg is never evaluated, so a `let` in it would declare a variable
+		! that is never initialized
+		if (has_let(arg)) then
+			call parser%diagnostics%push(err_type_of_let(parser%context(), span))
+			fn_call%val%type = unknown_type
+			return
+		end if
 		call new_str(type_name(arg%val), fn_call)
 		return
 	end if
@@ -1829,6 +1836,70 @@ subroutine fold_type_name_of(parser, fn_name, arg, span, fn_call)
 	call new_str(name, fn_call)
 
 end subroutine fold_type_name_of
+
+!===============================================================================
+
+recursive function has_let(node) result(h)
+
+	! Is `node`, or any expression in it, a `let`?  The same children as
+	! may_clobber() in native.F90
+
+	type(syntax_node_t), intent(in) :: node
+	logical :: h
+
+	!********
+
+	integer :: i
+
+	h = node%kind == let_expr
+	if (h) return
+
+	if (allocated(node%left))   h = has_let(node%left)
+	if (h) return
+	if (allocated(node%right))  h = has_let(node%right)
+	if (h) return
+	if (allocated(node%member)) h = has_let(node%member)
+	if (h) return
+	if (allocated(node%lbound_)) h = has_let(node%lbound_)
+	if (h) return
+	if (allocated(node%step))    h = has_let(node%step)
+	if (h) return
+	if (allocated(node%ubound_)) h = has_let(node%ubound_)
+	if (h) return
+	if (allocated(node%len_))    h = has_let(node%len_)
+	if (h) return
+	if (allocated(node%condition))   h = has_let(node%condition)
+	if (h) return
+	if (allocated(node%if_clause))   h = has_let(node%if_clause)
+	if (h) return
+	if (allocated(node%else_clause)) h = has_let(node%else_clause)
+	if (h) return
+
+	if (allocated(node%args)) then
+		do i = 1, size(node%args)
+			if (has_let(node%args(i))) h = .true.
+		end do
+	end if
+	if (h) return
+	if (allocated(node%elems)) then
+		do i = 1, size(node%elems)
+			if (has_let(node%elems(i))) h = .true.
+		end do
+	end if
+	if (h) return
+	if (allocated(node%members)) then
+		do i = 1, size(node%members)
+			if (has_let(node%members(i))) h = .true.
+		end do
+	end if
+	if (h) return
+	if (allocated(node%lsubscripts)) then
+		do i = 1, size(node%lsubscripts)
+			if (has_let(node%lsubscripts(i))) h = .true.
+		end do
+	end if
+
+end function has_let
 
 !===============================================================================
 
@@ -1919,20 +1990,21 @@ integer function prev_token_end(parser) result(end_)
 
 	character :: c
 	integer :: n
-	type(text_context_t) :: context
 
 	end_ = parser%peek_pos(-1) + len(parser%peek_text(-1)) - 1
 
 	if (.not. any(parser%peek_kind(-1) == &
 		[i32_token, i64_token, f32_token, f64_token])) return
 
-	context = parser%context()
-	n = len(context%text)
+	! The text is read in place, since parser%context() copies all of it
+	associate (text => parser%contexts%v(parser%current_unit())%text)
+	n = len(text)
 	do while (end_ < n)
-		c = context%text(end_+1: end_+1)
+		c = text(end_+1: end_+1)
 		if (.not. (is_alphanum(c) .or. c == "_" .or. c == "'" .or. c == ".")) exit
 		end_ = end_ + 1
 	end do
+	end associate
 
 end function prev_token_end
 

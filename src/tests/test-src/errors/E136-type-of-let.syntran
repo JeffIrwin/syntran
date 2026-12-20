@@ -1,0 +1,11 @@
+// E136: type-of-let
+// The arg of std::type_of() is never evaluated, so a `let` in it would declare
+// a variable that is never initialized
+
+fn describe(): str
+{
+	let t = std::type_of((let s = "a" + "b"));
+	return s + t;
+}
+
+return describe();

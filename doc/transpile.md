@@ -113,6 +113,9 @@ things are different:
 - The order in which the operands of an operator are evaluated, and whether both
   operands of `and` and `or` are, is up to the Fortran compiler.  It only
   matters if the operands are function calls with side effects, like printing.
+  An `if` that is used as a value is evaluated before the rest of its
+  statement, so a call in it can run before a call to its left, like `a()` in
+  `println(b(), if c { a() } else { 0 })`.
 - Overflow of integers is whatever the compiler does, usually wrapping around.
 - Dividing by zero in a constant expression is an error when compiling, like
   `1.0 / 0.0`, `1 / 0`, or `5 % 0`, where the interpreter gives infinity, 0, or

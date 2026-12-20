@@ -9762,6 +9762,14 @@ subroutine unit_test_error_codes(npass, nfail)
 			diag_has_code(get_diags('std::name_of(nope);'), EC_UNDECLARE_VAR), &
 			diag_has_code(get_diags('std::name_of(a::b);'), EC_UNDECLARE_VAR), &
 
+			! E136: a `let` in the arg of std::type_of(), which is never evaluated, as
+			! an arg or as a receiver
+			diag_count_code(get_diags_file(P//'E136-type-of-let.syntran'), &
+				EC_TYPE_OF_LET) == 1, &
+			diag_has_code(get_diags('std::type_of((let y = 5));'), EC_TYPE_OF_LET), &
+			diag_has_code(get_diags('let t = (let s = "a").type_of();'), EC_TYPE_OF_LET), &
+			.not. diag_has_code(get_diags('let x = 1; std::type_of(x + 1);'), EC_TYPE_OF_LET), &
+
 			! E130: no valid program is known that the native backend can't compile any
 			! more, so there is no example of it (a `for` over a scalar is reported,
 			! but the interpreter crashes on it).  std::caller() used to be one
@@ -12119,6 +12127,8 @@ subroutine unit_test_error_locations(npass, nfail)
 				EC_IF_EXPR_TYPES, P//'E134-if-expr-types.syntran', 6, 36, 5), &
 			diag_loc_ok(get_diags_file(P//'E135-name-of-not-name.syntran'), &
 				EC_NAME_OF_NOT_NAME, P//'E135-name-of-not-name.syntran', 8, 23, 9), &
+			diag_loc_ok(get_diags_file(P//'E136-type-of-let.syntran'), &
+				EC_TYPE_OF_LET, P//'E136-type-of-let.syntran', 7, 23, 19), &
 
 			! The source is the exact bytes of the file, so a CRLF reaches the
 			! lexer, and it's one line end, not two.  A lone CR is still one.  The
