@@ -35,6 +35,11 @@ module syntran__core_m
 	!  - sum types? a fn could return e.g. (Value|Error), i.e. discriminated
 	!    union with an implicit tag saying which type the instance actually is,
 	!    and then one of several variants containing the data
+	!  - larger projects as separate repos:
+	!    * just for exploration, findings bugs, and ideas for feature gaps
+	!    * image conversion like a basic imagemagick
+	!      + ppm, bmp, whatever is simple at first
+	!    * port old fortran projects. my own or others
 	!  - self-hosted compiler
 	!    * self-host tests need to run on windows too. currently just linux/mac
 	!      iirc
