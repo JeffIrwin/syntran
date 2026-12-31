@@ -27,7 +27,7 @@ module syntran__core_m
 
 	integer, parameter ::   &
 		syntran_major =  1, &
-		syntran_minor =  8, &
+		syntran_minor =  9, &
 		syntran_patch =  0
 
 	! TODO:
