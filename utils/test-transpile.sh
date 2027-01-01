@@ -80,7 +80,7 @@ with_timeout() {
 #===============================================================================
 # Worker: test one file, and write the verdict to "$base.result".  This runs in
 # a subprocess of the driver below, several at once.  The environment has CUR,
-# REF, FC, FFLAGS, VERBOSE, and BACKEND
+# REF, FC, FFLAGS, VERBOSE, BACKEND, and NATIVE_FLAGS
 
 run_one() {
 	local f="$1" base="$2"
@@ -92,7 +92,8 @@ run_one() {
 	# nonzero status
 	if [ "$BACKEND" = native ]; then
 		code=E130
-		"$CUR" --color off --cd --aot "$base.exe" "$f" > "$base.tp.log" 2>&1 < /dev/null
+		# shellcheck disable=SC2086  # NATIVE_FLAGS is empty or one word
+		"$CUR" --color off --cd $NATIVE_FLAGS --aot "$base.exe" "$f" > "$base.tp.log" 2>&1 < /dev/null
 	else
 		code=E115
 		"$CUR" --color off --cd -t "$base.f90" "$f" > "$base.tp.log" 2>&1 < /dev/null
@@ -348,9 +349,16 @@ if [ -n "$only" ]; then
 	files=$(echo "$files" | grep -E "$only")
 fi
 
+# A compiled program only checks its subscripts with --bounds-check, so it is
+# asked to iff the reference interpreter checks, and they report the same R33
+NATIVE_FLAGS=""
+if "$REF" --version 2> /dev/null | grep -Eq 'bounds check +on'; then
+	NATIVE_FLAGS="--bounds-check"
+fi
+
 # Test each file in a subprocess, `jobs` at a time.  A file's working files are
 # all named "$TMP/t<index>.*"
-export CUR REF FC FFLAGS ROOT VERBOSE BACKEND LONG TIMEOUT
+export CUR REF FC FFLAGS ROOT VERBOSE BACKEND LONG TIMEOUT NATIVE_FLAGS
 # (No path in the repo has a space in it)
 echo "$files" | awk -v tmp="$TMP" 'NF { print $0; print tmp "/t" NR }' \
 	| xargs -n 2 -P "$jobs" bash "${BASH_SOURCE[0]}" --worker

@@ -312,6 +312,7 @@ module procedure kind_name
 			"question_token             ", & ! 141
 			"null_keyword               ", & ! 142
 			"null_type                  ", & ! 143
+			"if_expr                    ", & ! 144
 			"unknown                    "  & ! inf (trailing comma hack)
 		]
 

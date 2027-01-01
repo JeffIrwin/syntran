@@ -1,0 +1,111 @@
+// `if` used as a value
+
+struct Point
+{
+	x: i32,
+	name: str,
+}
+
+enum Color
+{
+	red,
+	green,
+}
+
+fn abs_(x: i32): i32
+{
+	return if x < 0 { -x } else { x };
+}
+
+fn count_name(n: i32): str
+{
+	return if n == 0 { "none" } else if n == 1 { "one" } else { "many" };
+}
+
+fn square(x: i32): i32
+{
+	return x * x;
+}
+
+fn negate(x: i32): i32
+{
+	return -x;
+}
+
+fn noisy(x: i32): i32
+{
+	println("noisy ", x);
+	return x;
+}
+
+let ok = true;
+
+ok = ok and abs_(-5) == 5 and abs_(7) == 7;
+
+for n in [0: 3]
+{
+	println(count_name(n));
+}
+
+// Only the branch that's taken is evaluated
+let v = [1, 2, 3];
+for i in [0: 5]
+{
+	println(if i < size(v, 0) { v[i] } else { -1 });
+}
+ok = ok and (if false { noisy(1) } else { 2 }) == 2;
+ok = ok and (if true { 3 } else { noisy(4) }) == 3;
+
+// It's a primary expression
+ok = ok and (if true { 1 } else { 2 }) + 3 == 4;
+ok = ok and if true { 1 } else { 2 } + 3 == 4;
+
+// Nesting
+let nested = if true { if false { 1 } else { 2 } } else { 3 };
+ok = ok and nested == 2;
+
+// Each type
+let a = if true { 1'i64 } else { 2'i64 };
+let b = if false { 1.5 } else { 2.5 };
+let c = if true { 1.5'f64 } else { 2.5'f64 };
+let d = if false { true } else { false };
+println(a, " ", b, " ", c, " ", d);
+
+// A str or an array is a copy of the variable that it came from
+let s = "hi";
+let t = if true { s } else { "x" };
+t += "!";
+println(s, t);
+
+let w = if false { [0, 0] } else { v };
+w[0] = 100;
+println(v, w);
+
+let words = ["aa", "bb"];
+for i in [0: 4]
+{
+	let ws = if i % 2 == 0 { words } else { [str(i), str(i + 1)] };
+	println(ws, if i < 2 { words[i] } else { str(i) });
+}
+
+let p = Point{x = 1, name = "p"};
+let q = Point{x = 2, name = "q"};
+let r = if true { p } else { q };
+r.x = 50;
+println(p.x, " ", r.x, " ", r.name);
+
+println(if true { Color.green } else { Color.red });
+println(if false { [Color.red] } else { [Color.green, Color.green] });
+
+let f = if true { square } else { negate };
+println(f(5));
+
+// As a loop condition, it's evaluated on each pass
+let k = 0;
+while k < if k < 100 { 3 } else { 0 }
+{
+	k += 1;
+}
+println(k);
+
+return ok;

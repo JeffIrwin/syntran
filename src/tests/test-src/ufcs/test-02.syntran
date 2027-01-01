@@ -1,0 +1,37 @@
+// Method sugar for user-defined fns
+
+struct P
+{
+	a: [i32; :],
+	n: i32,
+}
+
+fn norm(p: P): i32 { return p.n * 2; }
+fn dbl(x: i32): i32 { return x * 2; }
+fn add(x: i32, y: i32): i32 { return x + y; }
+fn set0(v: &[i32; :], x: i32) { v[0] = x; }
+fn bump(x: &i32) { x += 1; }
+
+let k = 3;
+let p = P{a = [4, 5], n = 7};
+let v = [1, 2, 3];
+
+let a = k.dbl() == 6 and k.add(4) == 7 and k.dbl().dbl().add(1) == 13;
+let b = p.norm() == 14 and p.a.size() == 2 and p.a.sum() + 1 == 10;
+
+// A fn that is declared later than its call
+let c = k.late() == 30;
+
+// A mutable `&` param borrows the receiver without `&` at the call site
+v.set0(9);
+k.bump();
+k.bump();
+let d = v[0] == 9 and k == 5;
+
+// A chain after the call
+let e = p.a.dbl_all().sum() == 18 and k.dbl().str() == "10";
+
+fn late(x: i32): i32 { return x * 10; }
+fn dbl_all(v: [i32; :]): [i32; :] { return v * 2; }
+
+return all([a, b, c, d, e]);

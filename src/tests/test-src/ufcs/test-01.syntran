@@ -1,0 +1,22 @@
+// Method sugar for intrinsics: `x.f(args)` is `f(x, args)`
+
+let v = [1, 2, 3, 4];
+let m = [1, 2, 3, 4, 5, 6];
+
+let a = v.size() == 4 and v.sum() == 10 and v.maxval() == 4;
+
+// Literals and parenthesized expressions are receivers too
+let b = [1, 2, 3].size() == 3 and "abc".len() == 3 and (v + v).sum() == 20;
+let c = (-3).abs() == 3 and (4.0).sqrt() == 2.0 and (7).str() == "7";
+
+// A std-only fn needs no `std::` prefix or `use std::*`
+let d = m.reshape([2, 3]).size() == 6 and v.reshape([2, 2]).shape()[0] == 2;
+
+// Extra args, subscripts, unary minus, and chains
+let e = v.sum(0) == 10 and v[1: 3].sum() == 5 and -v.sum() == -10;
+let f = v.size().str().len() == 1 and [v, v].size() == 8;
+
+// As a statement
+"{}\n".printf(v.size());
+
+return all([a, b, c, d, e, f]);

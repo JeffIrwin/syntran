@@ -797,6 +797,142 @@ end subroutine parse_if_statement
 
 !===============================================================================
 
+recursive module subroutine parse_if_expr(parser, expr)
+
+	! An `if` which is used as a value, like `let a = if c {1} else {2};`.  The
+	! braces are required here, unlike an `if` statement's, because a value may
+	! start with `-`, `(`, or `[`, which would continue the condition
+
+	class(parser_t) :: parser
+	type(syntax_node_t), intent(out) :: expr
+
+	!********
+
+	integer :: cond_beg, cond_end, else_beg, else_end, iprev, ndiag0
+
+	logical :: opt_struct, bad
+
+	type(syntax_node_t)  :: condition, if_clause, else_clause
+	type(syntax_token_t) :: if_token, else_token
+	type(text_span_t) :: span
+
+	type(value_t) :: if_val, else_val
+
+	call parser%match(if_keyword, if_token)
+
+	cond_beg = parser%peek_pos(0)
+	call parser%parse_expr(expr=condition)
+	cond_end = parser%peek_pos(0) - 1
+
+	call parser%check_enum_name_value(condition)
+	if (condition%val%type /= bool_type .and. condition%val%type /= unknown_type) then
+		span = new_span(cond_beg, cond_end - cond_beg + 1)
+		call parser%diagnostics%push(err_non_bool_condition( &
+			parser%context(), span, parser%text(cond_beg, cond_end), &
+			"if-expression"))
+	end if
+
+	ndiag0 = parser%diagnostics%len_
+	call parse_if_branch(parser, if_clause)
+	if_val = if_clause%val
+
+	expr%kind = if_expr
+	call syntax_node_move(condition, expr%condition)
+	call syntax_node_move(if_clause, expr%if_clause)
+
+	if (parser%current_kind() /= else_keyword) then
+		! A malformed if-branch already has a diagnostic, and the parser may be
+		! lost before the `else`
+		if (parser%diagnostics%len_ == ndiag0) then
+			span = new_span(if_token%pos, len(if_token%text))
+			call parser%diagnostics%push(err_if_expr_no_else( &
+				parser%context(), span))
+		end if
+		expr%val%type = unknown_type
+		return
+	end if
+	call parser%match(else_keyword, else_token)
+
+	else_beg = parser%peek_pos(0)
+	if (parser%current_kind() == if_keyword) then
+		call parser%parse_if_expr(else_clause)
+	else
+		call parse_if_branch(parser, else_clause)
+	end if
+	else_val = else_clause%val
+	call syntax_node_move(else_clause, expr%else_clause)
+
+	! The end of the last token of the else-branch
+	iprev = parser%peek_index(0) - 1
+	else_end = parser%tokens(iprev)%pos + len(parser%tokens(iprev)%text) - 1
+
+	! A branch may be unknown on pass 0, or after another diagnostic
+	if (if_val%type == unknown_type .or. else_val%type == unknown_type) then
+		expr%val%type = unknown_type
+		return
+	end if
+
+	! A struct and a `null` make a `?Struct`
+	opt_struct = &
+		(if_val%type == null_type .and. else_val%type == struct_type) .or. &
+		(else_val%type == null_type .and. if_val%type == struct_type)
+
+	! Either way around, so that a `?Struct` can be either branch
+	bad = if_val%type == void_type .or. else_val%type == void_type
+	if (.not. bad .and. .not. opt_struct) then
+		if (types_match(if_val, else_val) /= TYPE_MATCH) &
+			bad = types_match(else_val, if_val) /= TYPE_MATCH
+	end if
+
+	if (bad) then
+		span = new_span(else_beg, else_end - else_beg + 1)
+		call parser%diagnostics%push(err_if_expr_types( &
+			parser%context(), span, type_name(if_val), type_name(else_val)))
+		expr%val%type = unknown_type
+		return
+	end if
+
+	! If either branch may be null, so may the result
+	if (if_val%type == null_type .or. else_val%is_opt) then
+		expr%val = else_val
+	else
+		expr%val = if_val
+	end if
+	if (opt_struct) expr%val%is_opt = .true.
+
+end subroutine parse_if_expr
+
+!===============================================================================
+
+recursive subroutine parse_if_branch(parser, branch)
+
+	! `{ value }`, in a scope of its own, so that a `let` can't leak out of a
+	! branch which may not run
+
+	class(parser_t) :: parser
+	type(syntax_node_t), intent(out) :: branch
+
+	!********
+
+	type(syntax_token_t) :: left, right
+
+	call parser%match(lbrace_token, left)
+
+	call parser%vars%push_scope()
+	call parser%locs%push_scope()
+
+	call parser%parse_expr_statement(branch)
+	call parser%check_enum_name_value(branch)
+
+	call parser%vars%pop_scope()
+	call parser%locs%pop_scope()
+
+	call parser%match(rbrace_token, right)
+
+end subroutine parse_if_branch
+
+!===============================================================================
+
 recursive subroutine parse_scoped_statement(parser, statement)
 
 	! A braceless body, like `if (c) let x = 1;`, gets its own scope like a

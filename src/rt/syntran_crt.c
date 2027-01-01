@@ -1261,8 +1261,8 @@ typedef struct {
  * the extent n, in a list that the caller frees.  A range's upper bound is
  * exclusive.  An omitted bound of a stepped subscript depends on the sign of
  * the step, and the count is the one of sy_arr_step_i64() */
-/* Is a subscript out of bounds an error?  Only if the compiler that made the program
- * was built with SYNTRAN_BOUNDS_CHECK, like the interpreter, and says so */
+/* Is a subscript out of bounds an error?  Only if the program was compiled with bounds
+ * checks, which says so at the start of main() */
 static int sy_bounds = 0;
 
 void sy_set_bounds(int32_t on)

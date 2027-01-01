@@ -1,0 +1,118 @@
+// std::type_of() is the name of the type of a value, and std::name_of() is the
+// name of a variable, member, fn, struct, or enum.  Both are known at parse
+// time, so the arg is never evaluated
+
+enum Suit
+{
+	Hearts,
+	Clubs,
+}
+
+struct Pos
+{
+	x: f64,
+	y: f64,
+}
+
+struct Player
+{
+	name: str,
+	pos: Pos,
+	hand: [Suit; :],
+	score: fn(i32): i32,
+
+	const fn describe(): str
+	{
+		// A member and a sibling method, through the implicit self
+		return std::name_of(pos) + ": " + std::type_of(pos) + ", "
+			+ std::name_of(describe);
+	}
+}
+
+fn dbl(a: i32): i32
+{
+	return 2 * a;
+}
+
+fn inc(a: &i32)
+{
+	a += 1;
+}
+
+fn calls_later(): str
+{
+	// A fn that is declared after this one
+	return std::name_of(later);
+}
+
+fn later()
+{
+}
+
+fn param_names(grid: [f32; :, :, :], n: i64): str
+{
+	return std::name_of(grid) + ": " + std::type_of(grid) + ", "
+		+ std::name_of(n) + ": " + std::type_of(n);
+}
+
+let calls = 0;
+fn bump(): i32
+{
+	calls += 1;
+	return calls;
+}
+
+let x = 3;
+let v = [1.0, 2.0];
+let m = [0.0f; 2, 3];
+let p = Player{name = "Alice", pos = Pos{x = 1.0, y = 2.0},
+	hand = [Suit.Hearts], score = dbl};
+
+// Primitives, arrays of each rank, structs, enums, fns, and an expression
+let ok1 = std::type_of(x) == "i32"
+	and std::type_of(i64(x)) == "i64"
+	and std::type_of(1.5) == "f64"
+	and std::type_of("hi") == "str"
+	and std::type_of(true) == "bool"
+	and std::type_of(v) == "[f64; :]"
+	and std::type_of(m) == "[f32; :, :]"
+	and std::type_of(p) == "Player"
+	and std::type_of(p.pos.x) == "f64"
+	and std::type_of(p.hand) == "[Suit; :]"
+	and std::type_of(Suit.Clubs) == "Suit"
+	and std::type_of(dbl) == "fn(i32): i32"
+	and std::type_of(p.score) == "fn(i32): i32"
+	and std::type_of(x + 0.5) == "f64";
+
+// The arg isn't evaluated, so bump() is never called
+let ok2 = std::type_of(bump()) == "i32" and calls == 0;
+
+// Variables, members at the end of a chain, fns (even ones that can't be
+// fn pointers), structs, enums, and enum variants
+let ok3 = std::name_of(x) == "x"
+	and std::name_of(p) == "p"
+	and std::name_of(p.pos) == "pos"
+	and std::name_of(p.pos.y) == "y"
+	and std::name_of(dbl) == "dbl"
+	and std::name_of(inc) == "inc"
+	and std::name_of(Pos) == "Pos"
+	and std::name_of(Suit) == "Suit"
+	and std::name_of(Suit.Clubs) == "Clubs"
+	and std::name_of(std::move) == "move";
+
+// Inside fns and methods
+let ok4 = calls_later() == "later"
+	and param_names([0.0f; 1, 1, 1], 7'i64) == "grid: [f32; :, :, :], n: i64"
+	and p.describe() == "pos: Pos, describe";
+
+// A result is a str like any other
+let ok5 = std::type_of(m).len() == 11 and len(std::name_of(Player)) == 6;
+
+// With `use std::*;` they can be called without the prefix
+let ok6 = false;
+{
+	use std::*;
+	ok6 = type_of(x) == "i32" and name_of(x) == "x";
+}
+
+return ok1 and ok2 and ok3 and ok4 and ok5 and ok6;

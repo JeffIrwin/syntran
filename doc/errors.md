@@ -190,7 +190,9 @@ A variable was referenced before being declared in scope.  May include a "did yo
 
 ### E29 -- undeclare-fn
 
-A function was called before being defined.  May include a "did you mean" suggestion.
+A function was called before being defined.  May include a "did you mean" suggestion.  It's also
+reported for a [method-call](../README.md#method-call-syntax) `x.f()` on a
+receiver that isn't a struct, if there is no function `f`.
 
 [Example](../src/tests/test-src/errors/E29-undeclare-fn.syntran)
 
@@ -872,6 +874,30 @@ argument is E42, and a const variable is E83.)
 A `break` or `continue` in a fn or method body that isn't inside a `for` or `while` loop in that same fn.  At the top level of a program, a `break` can leave a block, but a fn body isn't a block to leave early, and it would return no value to its caller.  Use `return` to leave a fn.
 
 [Example](../src/tests/test-src/errors/E132-break-outside-loop.syntran)
+
+### E133 -- if-expr-no-else
+
+An `if` which is used as a value, like `let a = if c { 1 };`, has to have an `else`.  Without one, it would have no value when its condition is false.
+
+[Example](../src/tests/test-src/errors/E133-if-expr-no-else.syntran)
+
+### E134 -- if-expr-types
+
+The branches of an `if` which is used as a value have different types, or are void.  Numbers aren't converted, so `if c { 1 } else { 2.0 }` is an error.  Arrays have to have the same element type and rank, but their sizes can differ.
+
+[Example](../src/tests/test-src/errors/E134-if-expr-types.syntran)
+
+### E135 -- name-of-not-name
+
+The argument of `std::name_of()` isn't a name.  It takes a variable, a member like `p.pos.x`, a fn, a struct, an enum, or an enum variant, but not a subscript like `a[0]`, a call, or another expression.
+
+[Example](../src/tests/test-src/errors/E135-name-of-not-name.syntran)
+
+### E136 -- type-of-let
+
+The argument of `std::type_of()` has a `let` in it, like `std::type_of((let x = 1))`.  The argument is never evaluated, so the variable would be declared but never initialized.
+
+[Example](../src/tests/test-src/errors/E136-type-of-let.syntran)
 
 ## Internal errors
 

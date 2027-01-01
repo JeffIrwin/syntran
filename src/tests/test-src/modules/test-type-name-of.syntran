@@ -1,0 +1,19 @@
+// std::name_of() of a qualified fn, struct, enum, or variable is its own name,
+// without the module's, and std::type_of() of a struct or an enum from a
+// module, which is qualified like in a type annotation
+
+use enum_mod;
+use pointmod;
+
+let ok1 = std::name_of(enum_mod::is_red) == "is_red"
+	and std::name_of(enum_mod::Suit) == "Suit"
+	and std::name_of(enum_mod::Suit.Clubs) == "Clubs"
+	and std::name_of(pointmod::Point) == "Point"
+	and std::name_of(pointmod::p1) == "p1"
+	and std::name_of(pointmod::p1.y) == "y";
+
+let ok2 = std::type_of(enum_mod::Suit.Clubs) == "enum_mod::Suit"
+	and std::type_of(pointmod::p1) == "pointmod::Point"
+	and std::type_of(enum_mod::full_deck()) == "[enum_mod::Suit; :]";
+
+return ok1 and ok2;

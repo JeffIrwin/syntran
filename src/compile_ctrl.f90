@@ -1159,7 +1159,10 @@ recursive subroutine compile_node_impl(prog, cs, node)
 	!   JUMP L_end
 	!   L_else: [else-clause] -> leaves result on stack
 	!   L_end:
-	case (if_statement)
+	case (if_statement, if_expr)
+		! An if_expr always has an else, and its branches are expressions, each of
+		! which leaves its value on the stack like a statement does
+
 		! Compile condition; leaves bool on stack
 		call compile_node(prog, cs, node%condition)
 

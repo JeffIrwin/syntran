@@ -692,6 +692,42 @@ end subroutine emit_if
 
 !===============================================================================
 
+recursive module function emit_if_expr(em, node) result(s)
+
+	! Fortran has no conditional expression, and merge() evaluates both of its
+	! values, so the value is assigned to a temporary by an `if`.  What a branch
+	! hoists goes inside that branch, so it only runs if the branch is taken
+
+	type(emitter_t), intent(inout) :: em
+	type(syntax_node_t), intent(in) :: node
+	character(len = :), allocatable :: s
+
+	character(len = :), allocatable :: cond
+
+	s = new_tmp_of(em, node%val, 'if')
+
+	cond = emit_expr(em, node%condition)
+	call em_line(em, 'if ('//unparen(cond)//') then')
+	call emit_value(node%if_clause)
+	call em_line(em, 'else')
+	call emit_value(node%else_clause)
+	call em_line(em, 'end if')
+
+contains
+
+	recursive subroutine emit_value(branch)
+		type(syntax_node_t), intent(in) :: branch
+		character(len = :), allocatable :: rhs
+		em%indent = em%indent + 1
+		rhs = emit_expr(em, branch)
+		call em_line(em, s//' = '//unparen(rhs))
+		em%indent = em%indent - 1
+	end subroutine emit_value
+
+end function emit_if_expr
+
+!===============================================================================
+
 recursive function is_pure_case(node) result(pure_)
 
 	! Can the match value (or range) of a `case` be evaluated whether or not an

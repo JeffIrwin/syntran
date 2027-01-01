@@ -27,7 +27,6 @@ module syntran__native_m
 
 	use, intrinsic :: iso_c_binding
 	use syntran__bytecode_m, only: struct_move_chain, struct_move_member, take_member_assign
-	use syntran__compiler_m, only: bounds_check
 	use syntran__consts_m
 	use syntran__errors_m
 	use syntran__linalg_m, only: blas_enabled
@@ -85,6 +84,13 @@ module syntran__native_m
 		! of small programs without linking each.  The program doesn't print or exit:
 		! the outcome of the run is left in the fields below
 		logical :: capture = .false.
+
+		! Check subscripts, and report one that is out of bounds as a runtime
+		! error (R33), in the compiled program.  Off by default, for speed, whether
+		! or not syntran itself was built with SYNTRAN_BOUNDS_CHECK, which only
+		! decides whether the interpreter checks.  The CLI sets it with
+		! `--bounds-check`
+		logical :: bounds_check = .false.
 
 		! The outcome of a run with `capture`.  `status` is 0 if the program ran to
 		! the end, 1 if a runtime error stopped it, and 2 if it called std::exit()
@@ -254,6 +260,9 @@ module syntran__native_m
 		integer :: res_ty = unknown_type
 		logical :: capture = .false.
 
+		! See native_t
+		logical :: bounds_check = .false.
+
 		! The arguments of the program, if it is run in memory
 		type(string_vector_t) :: script_args
 
@@ -416,6 +425,7 @@ subroutine native_tree(tree, state, n, diags)
 
 	em%print_result = n%print_result
 	em%capture = n%capture
+	em%bounds_check = n%bounds_check
 	em%trim_result  = n%trim_result
 	em%script_args = state%script_args
 	em%src_dir = ''
@@ -475,7 +485,7 @@ subroutine native_tree(tree, state, n, diags)
 
 	call begin_fn(em, 'main', em%t_i32, void_type, .true.)
 	call rt_void(em, 'sy_set_args', [LLVMGetParam(em%fn, 0_c_int), LLVMGetParam(em%fn, 1_c_int)])
-	if (bounds_check) call rt_void(em, 'sy_set_bounds', [ci32(em, 1)])
+	if (em%bounds_check) call rt_void(em, 'sy_set_bounds', [ci32(em, 1)])
 
 	if (allocated(tree%members)) then
 		do i = 1, size(tree%members)
@@ -1197,6 +1207,12 @@ recursive function may_clobber(node) result(c)
 	if (allocated(node%ubound_)) c = may_clobber(node%ubound_)
 	if (c) return
 	if (allocated(node%len_))    c = may_clobber(node%len_)
+	if (c) return
+	if (allocated(node%condition)) c = may_clobber(node%condition)
+	if (c) return
+	if (allocated(node%if_clause)) c = may_clobber(node%if_clause)
+	if (c) return
+	if (allocated(node%else_clause)) c = may_clobber(node%else_clause)
 	if (c) return
 
 	if (allocated(node%args)) then
@@ -2087,6 +2103,9 @@ recursive function emit_expr(em, node) result(r)
 	case (assignment_expr)
 		r = emit_assign_val(em, node)
 
+	case (if_expr)
+		r = emit_if_expr(em, node)
+
 	case (let_expr)
 		! A `let` used as a value, like `(let a = 1) + (let b = a)`.  Its value is
 		! the variable it made
@@ -2152,6 +2171,62 @@ recursive function emit_expr(em, node) result(r)
 	if (r%ty == fn_type) r%tname = value_type_name(node%val)
 
 end function emit_expr
+
+!===============================================================================
+
+recursive function emit_if_expr(em, node) result(r)
+
+	! An `if` used as a value.  Each branch stores its value in a stack slot.  A
+	! str, array, or struct is owned by the result, so a branch that only lends
+	! one, like a variable, makes a copy of it
+
+	type(nemitter_t), intent(inout) :: em
+	type(syntax_node_t), intent(in) :: node
+	type(nval_t) :: r
+
+	!********
+
+	integer :: ty
+
+	type(c_ptr) :: then_bb, else_bb, end_bb, slot, ignored
+
+	ty = node%val%type
+	slot = entry_alloca(em, ll_type(em, ty), 'if')
+
+	then_bb = new_block(em, 'ifthen')
+	else_bb = new_block(em, 'ifelse')
+	end_bb  = new_block(em, 'ifend')
+
+	ignored = LLVMBuildCondBr(em%bld, emit_cond(em, node%condition), then_bb, else_bb)
+
+	call LLVMPositionBuilderAtEnd(em%bld, then_bb)
+	call emit_value(node%if_clause)
+
+	call LLVMPositionBuilderAtEnd(em%bld, else_bb)
+	call emit_value(node%else_clause)
+
+	call LLVMPositionBuilderAtEnd(em%bld, end_bb)
+
+	if (ty == array_type) then
+		r = arr_val(c_null_ptr, .true., node%val)
+	else
+		r%ty = ty
+		r%owned = ptr_type(ty)
+	end if
+	r%v = LLVMBuildLoad2(em%bld, ll_type(em, ty), slot, cs(''))
+
+contains
+
+	recursive subroutine emit_value(branch)
+		type(syntax_node_t), intent(in) :: branch
+		type(nval_t) :: v
+		v = emit_expr(em, branch)
+		call own_if_borrowed(em, v)
+		ignored = LLVMBuildStore(em%bld, v%v, slot)
+		ignored = LLVMBuildBr(em%bld, end_bb)
+	end subroutine emit_value
+
+end function emit_if_expr
 
 !===============================================================================
 
@@ -2276,9 +2351,9 @@ function lin_index(em, a, idx) result(lin)
 
 	type(c_ptr) :: bad_bb, good_bb, ignored, sz
 
-	! Like the interpreter's, a subscript is only checked in a build that asks for
-	! it.  The unsigned comparison is also true for a negative subscript
-	if (bounds_check) then
+	! A subscript is only checked if the compilation asks for it (see native_t).
+	! The unsigned comparison is also true for a negative subscript
+	if (em%bounds_check) then
 		do k = 1, size(idx)
 			sz = arr_dim(em, a, ci64(em, int(k - 1, 8)))
 			bad_bb  = new_block(em, 'oob')
@@ -7651,7 +7726,7 @@ contains
 		save_pos = em%cur_src_pos
 		save_loc = em%cur_loc
 
-		if (bounds_check) then
+		if (em%bounds_check) then
 			call push_frame(em, id)
 			if (allocated(em%fns%fns(id)%node)) then
 				if (em%fns%fns(id)%node%src_id > 0) then
@@ -7679,7 +7754,7 @@ contains
 			call place_done(em, pl)
 		end if
 
-		if (bounds_check) call pop_frame(em)
+		if (em%bounds_check) call pop_frame(em)
 		em%cur_src_id  = save_src
 		em%cur_src_pos = save_pos
 		em%cur_loc = save_loc

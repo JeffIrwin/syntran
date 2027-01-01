@@ -14,14 +14,45 @@ contains
 
 !===============================================================================
 
-recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_call)
+module function ufcs_fn_kind(parser, name) result(kind_)
+
+	class(parser_t) :: parser
+	character(len = *), intent(in) :: name
+	integer :: kind_
+
+	kind_ = 0
+	if (parser%fns%find(name) /= 0 .or. is_overloaded_intr(name)) then
+		kind_ = 1
+	else if (parser%fns%find("std::" // name) /= 0) then
+		kind_ = 2
+	end if
+
+end function ufcs_fn_kind
+
+!===============================================================================
+
+recursive module subroutine parse_fn_call(parser, module_prefix, identifier, &
+		fn_call, receiver, recv_pos, recv_len)
+
+	! If `receiver` is present, this parses the rest of the method-sugar call
+	! `recv.name(args)` as if it were `name(recv, args)`.  See ufcs_fn_kind()
+	! and parse_ufcs_tail() for how the callers pick the fn
 
 	class(parser_t), target :: parser
 	character(len = *), intent(in), optional :: module_prefix
 	type(syntax_token_t), intent(in), optional :: identifier
 	type(syntax_node_t), intent(out) :: fn_call
+	type(syntax_node_t), intent(inout), optional :: receiver
+	integer, intent(in), optional :: recv_pos, recv_len
 
 	!********
+
+	logical :: is_ufcs
+
+	type(text_span_t), allocatable :: arg_spans(:)
+
+	type(syntax_node_vector_t) :: args_all
+	type(logical_vector_t) :: is_ref_all
 
 	character(len = :), allocatable :: exp_type, act_type, param_name, &
 		lookup_name, display_name
@@ -37,7 +68,8 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 
 	type(fn_t), pointer :: fn, method_fn
 
-	type(integer_vector_t) :: pos_args
+	type(integer_vector_t) :: pos_args, arg_ends
+	type(string_vector_t) :: labels
 	type(logical_vector_t) :: is_ref
 
 	type(syntax_node_t) :: arg, self_receiver, member_receiver
@@ -66,8 +98,10 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 	! Inside a method body, is a bare name a member or a sibling method of the
 	! struct being parsed?  Then the call is an implicit-self call, c.f. the
 	! fallbacks below, and a std-only fn of the same name must not take it
+	is_ufcs = present(receiver)
+
 	self_name = .false.
-	if (.not. present(module_prefix) .and. parser%in_method) then
+	if (.not. present(module_prefix) .and. parser%in_method .and. .not. is_ufcs) then
 		call parser%method_struct%vars%search(identifier_%text, &
 			field_id, field_io, field_val)
 		method_slot = parser%fns%find( &
@@ -80,6 +114,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 	! call.  User fns and legacy intrinsics take precedence over the std-only fn,
 	! and a variable or a member of that name is left to the handling below
 	if (.not. present(module_prefix) .and. .not. self_name .and. &
+		.not. is_ufcs .and. &
 		parser%std_imported(identifier_%text)) then
 		if (parser%fns%find(identifier_%text) == 0 .and. &
 			parser%fns%find("std::" // identifier_%text) /= 0) then
@@ -94,9 +129,18 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 
 	args     = new_syntax_node_vector()
 	pos_args = new_integer_vector()
+	arg_ends = new_integer_vector()
 	is_ref   = new_logical_vector()
 
 	call parser%match(lparen_token, lparen)
+
+	! A fn or a struct isn't an expression, and an enum is an array of its
+	! variants, so std::name_of() of one is folded before the args are parsed
+	if (present(module_prefix) .and. .not. is_ufcs) then
+		if (module_prefix == "std" .and. identifier_%text == "name_of") then
+			if (parse_name_of_decl(parser, fn_call)) return
+		end if
+	end if
 
 	do while ( &
 		parser%current_kind() /= rparen_token .and. &
@@ -113,6 +157,9 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		call is_ref%push(arg_is_ref)
 
 		call parser%parse_expr(expr=arg)
+
+		! The last char of the arg, for the label of std::debug()
+		if (identifier_%text == "debug") call arg_ends%push(prev_token_end(parser))
 
 		! Check that arg expr is name_expr.  Maybe it can be extended later to
 		! subscript exprs, but for now only names work
@@ -148,6 +195,33 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 
 	call parser%match(rparen_token, rparen)
 
+	! The source span of each arg, for diagnostics.  A receiver is not
+	! contiguous with the explicit args, so it is spanned separately
+	allocate(arg_spans(args%len_ + merge(1, 0, is_ufcs)))
+	do i = 1, args%len_
+		arg_spans(i + merge(1, 0, is_ufcs)) = &
+			new_span(pos_args%v(i), pos_args%v(i+1) - pos_args%v(i) - 1)
+	end do
+
+	if (is_ufcs) then
+		! Prepend the receiver, which is never passed with an explicit `&`.  An
+		! `&` param auto-borrows it below
+		args_all   = new_syntax_node_vector()
+		is_ref_all = new_logical_vector()
+
+		call args_all%push_move(receiver)
+		call is_ref_all%push(.false.)
+		arg_spans(1) = new_span(recv_pos, recv_len)
+
+		do i = 1, args%len_
+			call args_all%push_move(args%v(i))
+			call is_ref_all%push(logical(is_ref%v(i)))
+		end do
+
+		args   = args_all
+		is_ref = is_ref_all
+	end if
+
 	fn_call%kind = fn_call_expr
 	fn_call%identifier = identifier_
 
@@ -173,7 +247,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 	if (parser%ipass /= 0 .and. present(module_prefix) .and. args%len_ >= 2) then
 		if (module_prefix == "std" .and. identifier_%text == "reshape" .and. &
 			.not. is_expl_array_lit(args%v(2))) then
-			span = new_span(pos_args%v(2), pos_args%v(3) - pos_args%v(2) - 1)
+			span = arg_spans(2)
 			call parser%diagnostics%push( &
 				err_reshape_shape_lit(parser%context(), span))
 		end if
@@ -259,7 +333,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		! concern remains): check if this identifier is instead a local/global
 		! variable of fn_type -- an indirect call through a fn pointer, e.g.
 		! `let f = dbl; f(21);`.  Restricted to plain (unqualified) names in v1
-		if (.not. present(module_prefix)) then
+		if (.not. present(module_prefix) .and. .not. is_ufcs) then
 
 			call parser%search(identifier_%text, var_id_index, var_io, var_val, &
 				var_is_loc)
@@ -301,7 +375,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		! that member on the implicit self, i.e. `self.f(args)`.  Mirrors
 		! parse_dot's `s.f(x)` branch (parse_expr.f90), and compiles through
 		! the same fn_call_ptr_expr + node%left member-chain path
-		if (.not. present(module_prefix) .and. parser%in_method) then
+		if (.not. present(module_prefix) .and. parser%in_method .and. .not. is_ufcs) then
 
 			call parser%method_struct%vars%search(identifier_%text, &
 				field_id, field_io, field_val)
@@ -349,7 +423,7 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		! precedence (checked above); this is only a fallback.  Mirrors the
 		! mangled-name lookup in parse_dot's method-call branch
 		! (parse_expr.f90): methods are registered under "0StructName::method"
-		if (.not. present(module_prefix) .and. parser%in_method) then
+		if (.not. present(module_prefix) .and. parser%in_method .and. .not. is_ufcs) then
 
 			method_slot = parser%fns%find( &
 				"0" // unqualified_name(parser%method_struct_name) // "::" // identifier_%text)
@@ -552,7 +626,16 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 			end if
 		end if
 
-		span = new_span(pos_args%v(i), pos_args%v(i+1) - pos_args%v(i) - 1)
+		span = arg_spans(i)
+
+		! A method-sugar receiver auto-borrows into a mutable `&` param, like the
+		! implicit self of a struct method.  Only a bare name can be borrowed, so
+		! any other receiver is a missing `&` (E43), just like `f([1, 2])`
+		if (is_ufcs .and. i == 1 .and. param_is_ref .and. .not. param_is_const_ref) then
+			if (args%v(1)%kind == name_expr .and. .not. allocated(args%v(1)%lsubscripts)) &
+				is_ref%v(1) = .true.
+		end if
+
 		call check_call_arg(parser, args%v(i), is_ref%v(i), span, &
 			identifier_%text, i - 1, param_val, param_name, &
 			param_is_ref, param_is_const_ref, eff_is_ref)
@@ -562,9 +645,10 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 
 		! A bare enum name is a special form, only allowed as a value to a
 		! small allowlist of intrinsics that consume the array and return a
-		! non-array (size/str/std::print/println/std::write/writeln) -- everywhere else, including
-		! user fns and any other intrinsic (e.g. std::reshape, which would
-		! just hand the variant array back out), reject it as E99
+		! non-array (size/str/std::print/println/std::write/writeln/
+		! std::debug) -- everywhere else, including user fns and any other
+		! intrinsic (e.g. std::reshape, which would just hand the variant array
+		! back out), reject it as E99
 		if (args%v(i)%is_enum_name) then
 			if (.not. (fn%is_intr .and. ( &
 				identifier_%text == "size"    .or. &
@@ -572,7 +656,8 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 				identifier_%text == "println" .or. &
 				identifier_%text == "print"   .or. &
 				identifier_%text == "writeln" .or. &
-				identifier_%text == "write"))) then
+				identifier_%text == "write"   .or. &
+				identifier_%text == "debug"))) then
 
 				call parser%check_enum_name_value(args%v(i))
 			end if
@@ -620,6 +705,15 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		end if
 	end if
 
+	! std::type_of() and std::name_of() are known now, so the call is replaced by
+	! a str literal, and the arg is never evaluated
+	if (fn%is_intr .and. any(identifier_%text == ["type_of", "name_of"]) .and. &
+		args%len_ == 1) then
+		call fold_type_name_of(parser, identifier_%text, args%v(1), &
+			alias_spans(1), fn_call)
+		return
+	end if
+
 	! std::move() has the type of its arg, and moves it out of the variable
 	if (fn%is_intr .and. identifier_%text == "move" .and. args%len_ == 1) then
 		call check_move_arg(parser, args%v(1), alias_spans(1))
@@ -649,6 +743,14 @@ recursive module subroutine parse_fn_call(parser, module_prefix, identifier, fn_
 		call desugar_printf(parser, fn_call, "print", 1)
 	else if (fn%is_intr .and. identifier_%text == "writef") then
 		call desugar_printf(parser, fn_call, "write", 2)
+	else if (fn%is_intr .and. identifier_%text == "debug") then
+		! The label of each arg is its source text.  A receiver comes first
+		labels = new_string_vector()
+		if (is_ufcs) call labels%push(trim(parser%text(recv_pos, recv_pos + recv_len - 1)))
+		do i = 1, arg_ends%len_
+			call labels%push(parser%text(pos_args%v(i), arg_ends%v(i)))
+		end do
+		call desugar_debug(parser, fn_call, labels)
 	end if
 
 	!print *, 'done parsing fn_call'
@@ -723,7 +825,7 @@ recursive module subroutine parse_qualified_expr(parser, expr)
 				expr%id_index = id_index
 				expr%module_prefix = module_name
 				call parser%parse_subscripts(expr)
-				call parser%parse_dot(expr)
+				call parser%parse_dot(expr, mod_identifier%pos)
 			else
 				call parser%parse_enum_name_expr(expr, lookup_name)
 				! parse_enum_name_expr() doesn't set expr%identifier when
@@ -756,7 +858,9 @@ recursive module subroutine parse_qualified_expr(parser, expr)
 		if (parser%current_kind() == dot_token .and. &
 				(expr%val%type == struct_type .or. &
 				expr%val%type == unknown_type)) then
-			call parser%parse_dot(expr)
+			call parser%parse_dot(expr, mod_identifier%pos)
+		else if (parser%current_kind() == dot_token) then
+			call parse_ufcs_tail(parser, expr, mod_identifier%pos)
 		end if
 
 	else if (parser%current_kind() == lbrace_token) then
@@ -788,7 +892,7 @@ recursive module subroutine parse_qualified_expr(parser, expr)
 		expr%module_prefix = module_name
 
 		call parser%parse_subscripts(expr)
-		call parser%parse_dot(expr)
+		call parser%parse_dot(expr, mod_identifier%pos)
 	end if
 
 end subroutine parse_qualified_expr
@@ -1617,6 +1721,205 @@ end subroutine check_move_arg
 
 !===============================================================================
 
+function parse_name_of_decl(parser, fn_call) result(done)
+
+	! If the arg of std::name_of(), whose `(` is matched, is the name of a fn, a
+	! struct, an enum, or a sibling method, maybe qualified as in `mod::f`, then
+	! match it and the `)`, and make fn_call the str literal of the last name.
+	! Anything else, including a variable, is parsed as an expression by the
+	! caller
+
+	class(parser_t), intent(inout) :: parser
+	type(syntax_node_t), intent(inout) :: fn_call
+	logical :: done
+
+	!********
+
+	character(len = :), allocatable :: name, last
+	integer :: i, k, id_index, io
+	logical :: is_decl, is_loc
+	type(syntax_token_t) :: dummy
+	type(value_t) :: val
+
+	done = .false.
+	if (parser%current_kind() /= identifier_token) return
+
+	k = 0
+	last = parser%peek_text(0)
+	name = last
+	do while (parser%peek_kind(k+1) == double_colon_token .and. &
+		parser%peek_kind(k+2) == identifier_token)
+		last = parser%peek_text(k+2)
+		name = name//"::"//last
+		k = k + 2
+	end do
+	if (parser%peek_kind(k+1) /= rparen_token) return
+
+	if (parser%ipass == 0) then
+		! A fn can be declared later, so pass 0 doesn't check the name, which
+		! pass 1 does, but a variable is still left to the expression parser
+		call parser%search(name, id_index, io, val, is_loc)
+		if (io == exit_success) return
+	else
+		is_decl = parser%fns%find(name) /= 0 .or. parser%structs%exists(name) &
+			.or. parser%enums%exists(name)
+
+		! A sibling method, inside a method
+		if (.not. is_decl .and. k == 0 .and. parser%in_method) is_decl = &
+			parser%fns%find("0"//unqualified_name(parser%method_struct_name) &
+			//"::"//name) /= 0
+
+		if (.not. is_decl) return
+	end if
+
+	do i = 0, k
+		call parser%next(dummy)
+	end do
+	call parser%match(rparen_token, dummy)
+
+	call new_str(last, fn_call)
+	done = .true.
+
+end function parse_name_of_decl
+
+!===============================================================================
+
+subroutine fold_type_name_of(parser, fn_name, arg, span, fn_call)
+
+	! Replace a call of std::type_of() or std::name_of() by the str literal of
+	! the type of its arg, or of the name that it is, which is the last member of
+	! a member chain like `p.pos.x`
+
+	class(parser_t), intent(inout) :: parser
+	character(len = *), intent(in) :: fn_name
+	type(syntax_node_t), intent(in) :: arg
+	type(text_span_t), intent(in) :: span
+	type(syntax_node_t), intent(out) :: fn_call
+
+	!********
+
+	character(len = :), allocatable :: name
+	logical :: ok
+
+	if (fn_name == "type_of") then
+		! The arg is never evaluated, so a `let` in it would declare a variable
+		! that is never initialized
+		if (has_let(arg)) then
+			call parser%diagnostics%push(err_type_of_let(parser%context(), span))
+			fn_call%val%type = unknown_type
+			return
+		end if
+		call new_str(type_name(arg%val), fn_call)
+		return
+	end if
+
+	select case (arg%kind)
+	case (name_expr)
+		ok = .not. allocated(arg%lsubscripts)
+		name = arg%identifier%text
+	case (dot_expr)
+		ok = arg%root_kind == 0 .and. move_chain_plain(arg)
+		name = chain_tail_name(arg)
+	case (fn_ref_expr, enum_access_expr)
+		ok = .true.
+		name = arg%identifier%text
+	case default
+		ok = .false.
+	end select
+
+	if (.not. ok) then
+		call parser%diagnostics%push(err_name_of_not_name(parser%context(), span))
+		fn_call%val%type = unknown_type
+		return
+	end if
+
+	call new_str(name, fn_call)
+
+end subroutine fold_type_name_of
+
+!===============================================================================
+
+recursive function has_let(node) result(h)
+
+	! Is `node`, or any expression in it, a `let`?  The same children as
+	! may_clobber() in native.F90
+
+	type(syntax_node_t), intent(in) :: node
+	logical :: h
+
+	!********
+
+	integer :: i
+
+	h = node%kind == let_expr
+	if (h) return
+
+	if (allocated(node%left))   h = has_let(node%left)
+	if (h) return
+	if (allocated(node%right))  h = has_let(node%right)
+	if (h) return
+	if (allocated(node%member)) h = has_let(node%member)
+	if (h) return
+	if (allocated(node%lbound_)) h = has_let(node%lbound_)
+	if (h) return
+	if (allocated(node%step))    h = has_let(node%step)
+	if (h) return
+	if (allocated(node%ubound_)) h = has_let(node%ubound_)
+	if (h) return
+	if (allocated(node%len_))    h = has_let(node%len_)
+	if (h) return
+	if (allocated(node%condition))   h = has_let(node%condition)
+	if (h) return
+	if (allocated(node%if_clause))   h = has_let(node%if_clause)
+	if (h) return
+	if (allocated(node%else_clause)) h = has_let(node%else_clause)
+	if (h) return
+
+	if (allocated(node%args)) then
+		do i = 1, size(node%args)
+			if (has_let(node%args(i))) h = .true.
+		end do
+	end if
+	if (h) return
+	if (allocated(node%elems)) then
+		do i = 1, size(node%elems)
+			if (has_let(node%elems(i))) h = .true.
+		end do
+	end if
+	if (h) return
+	if (allocated(node%members)) then
+		do i = 1, size(node%members)
+			if (has_let(node%members(i))) h = .true.
+		end do
+	end if
+	if (h) return
+	if (allocated(node%lsubscripts)) then
+		do i = 1, size(node%lsubscripts)
+			if (has_let(node%lsubscripts(i))) h = .true.
+		end do
+	end if
+
+end function has_let
+
+!===============================================================================
+
+recursive function chain_tail_name(node) result(name)
+
+	! The name of the last member of a member chain, like `x` in `p.pos.x`
+
+	type(syntax_node_t), intent(in) :: node
+	character(len = :), allocatable :: name
+
+	if (allocated(node%member)) then
+		name = chain_tail_name(node%member)
+	else
+		name = node%identifier%text
+	end if
+
+end function chain_tail_name
+
+!===============================================================================
+
 subroutine desugar_printf(parser, fn_call, new_name, ifmt)
 
 	! Rewrite printf(fmt, values...) as print(format(fmt, values...)), and
@@ -1671,6 +1974,141 @@ subroutine desugar_printf(parser, fn_call, new_name, ifmt)
 	end if
 
 end subroutine desugar_printf
+
+!===============================================================================
+
+integer function prev_token_end(parser) result(end_)
+
+	! The char index of the end of the previous token, i.e. the last one of the
+	! expression that was just parsed.  The text of a number token leaves out
+	! a suffix like `'i64` or `f`, so the source is scanned for that instead,
+	! which can't run into a comment like the start of the next token can
+
+	class(parser_t) :: parser
+
+	!********
+
+	character :: c
+	integer :: iu, n
+
+	end_ = parser%peek_pos(-1) + len(parser%peek_text(-1)) - 1
+
+	if (.not. any(parser%peek_kind(-1) == &
+		[i32_token, i64_token, f32_token, f64_token])) return
+
+	! The text is read in place, since parser%context() copies all of it.  The
+	! unit is a variable because older gfortran rejects a type-bound call in an
+	! associate selector
+	iu = parser%current_unit()
+	associate (text => parser%contexts%v(iu)%text)
+	n = len(text)
+	do while (end_ < n)
+		c = text(end_+1: end_+1)
+		if (.not. (is_alphanum(c) .or. c == "_" .or. c == "'" .or. c == ".")) exit
+		end_ = end_ + 1
+	end do
+	end associate
+
+end function prev_token_end
+
+!===============================================================================
+
+function one_line(s) result(r)
+
+	! `s` with each line break, and the blanks around it, replaced by a single
+	! space, for the label of an arg of std::debug() that spans lines
+
+	character(len = *), intent(in) :: s
+	character(len = :), allocatable :: r
+
+	!********
+
+	integer :: i, j, k
+
+	r = ""
+	i = 1
+	do while (i <= len(s))
+		if (s(i:i) /= char(10) .and. s(i:i) /= char(13)) then
+			r = r//s(i:i)
+			i = i + 1
+			cycle
+		end if
+
+		! Drop the blanks before the break, which are already in r, and the
+		! breaks and blanks after it
+		k = len(r)
+		do while (k > 0)
+			if (.not. any(r(k:k) == [" ", char(9)])) exit
+			k = k - 1
+		end do
+		r = r(1: k)
+
+		j = i
+		do while (j <= len(s))
+			if (.not. any(s(j:j) == [" ", char(9), char(10), char(13)])) exit
+			j = j + 1
+		end do
+
+		r = r//" "
+		i = j
+	end do
+
+end function one_line
+
+!===============================================================================
+
+subroutine desugar_debug(parser, fn_call, labels)
+
+	! Rewrite std::debug(a, b) as println("a: T = ", a, "\nb: U = ", b), where
+	! `labels` has the source text of each arg, and T and U are their types.  A
+	! str is quoted, so that an empty one or one with spaces can be seen.
+	! Everything after parsing only sees println()
+
+	class(parser_t), intent(in) :: parser
+	type(syntax_node_t), intent(inout) :: fn_call
+	type(string_vector_t), intent(in) :: labels
+
+	!********
+
+	character(len = :), allocatable :: label
+	integer :: i, j, n
+	logical :: is_str
+	type(syntax_node_t), allocatable :: args(:)
+
+	n = 0
+	do i = 1, size(fn_call%args)
+		n = n + merge(3, 2, fn_call%args(i)%val%type == str_type)
+	end do
+	allocate(args(n))
+
+	j = 0
+	do i = 1, size(fn_call%args)
+		is_str = fn_call%args(i)%val%type == str_type
+
+		label = one_line(labels%v(i)%s)//": "//type_name(fn_call%args(i)%val)//" = "
+		if (i > 1) label = new_line('a')//label
+		if (is_str) label = label//'"'
+
+		j = j + 1
+		call new_str(label, args(j))
+		j = j + 1
+		call syntax_node_move_into(fn_call%args(i), args(j))
+		if (is_str) then
+			j = j + 1
+			call new_str('"', args(j))
+		end if
+	end do
+
+	call move_alloc(args, fn_call%args)
+
+	if (allocated(fn_call%is_ref)) deallocate(fn_call%is_ref)
+	allocate(fn_call%is_ref(n))
+	fn_call%is_ref = .false.
+
+	fn_call%identifier%text = "println"
+	fn_call%id_index = parser%fns%id_at(parser%fns%find("println"))
+
+end subroutine desugar_debug
 
 !===============================================================================
 

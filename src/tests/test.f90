@@ -221,12 +221,14 @@ end function native_file_ok
 
 !===============================================================================
 
-function native_ir(str_) result(ir)
+function native_ir(str_, bounds_check_) result(ir)
 
 	! The LLVM IR that a program is compiled to, as one string.  Empty if it
-	! didn't compile
+	! didn't compile.  Subscripts are checked if `bounds_check_`, which is off by
+	! default, like the CLI
 
 	character(len = *), intent(in) :: str_
+	logical, intent(in), optional :: bounds_check_
 	character(len = :), allocatable :: ir
 
 	character(len = *), parameter :: filename = 'build/native-unit-ir.ll'
@@ -236,7 +238,7 @@ function native_ir(str_) result(ir)
 	type(string_vector_t) :: diag_
 
 	ir = ''
-	diag_ = get_diags_native_to(str_, filename)
+	diag_ = get_diags_native_to(str_, filename, bounds_check_)
 	if (diag_%len_ > 0) return
 
 	open(newunit = u, file = filename, status = 'old', action = 'read', iostat = ios)
@@ -267,12 +269,14 @@ end function native_ir_is_empty
 
 !===============================================================================
 
-function get_diags_native_to(str_, filename) result(diag_)
+function get_diags_native_to(str_, filename, bounds_check_) result(diag_)
 	character(len = *), intent(in) :: str_, filename
+	logical, intent(in), optional :: bounds_check_
 	type(string_vector_t) :: diag_
 	character(len = :), allocatable :: res_
 	type(native_t) :: n
 	n%out = filename
+	if (present(bounds_check_)) n%bounds_check = bounds_check_
 	res_ = eval(str_, .true., diags = diag_, native = n)
 end function get_diags_native_to
 
@@ -659,6 +663,35 @@ subroutine unit_test_bbcode_escape(npass, nfail)
 		], "bbcode_escape", npass, nfail)
 
 end subroutine unit_test_bbcode_escape
+
+!===============================================================================
+
+subroutine unit_test_help_topic(npass, nfail)
+
+	! Test help_topic() in src/app.f90, which maps the <OPTION> of `syntran
+	! help <OPTION>`, `syntran -h <OPTION>`, etc. to the option's long name
+
+	use syntran__app_m, only: help_topic
+
+	integer, intent(inout) :: npass, nfail
+
+	call unit_test_coda( [ &
+		help_topic("-c"               ) == "--command"        , &
+		help_topic("--command"        ) == "--command"        , &
+		help_topic("command"          ) == "--command"        , &
+		help_topic("-o"               ) == "--aot"            , &
+		help_topic("aot"              ) == "--aot"            , &
+		help_topic("--keep-unused-fns") == "--keep-unused-fns", &
+		help_topic("--"               ) == "--"               , &
+		help_topic("-h"               ) == "--help"           , &
+		help_topic("help"             ) == "--help"           , &
+		help_topic("c"                ) == ""                 , &
+		help_topic("--lex"            ) == ""                 , &
+		help_topic("main.syntran"     ) == ""                 , &
+		help_topic(""                 ) == ""                   &
+		], "help_topic", npass, nfail)
+
+end subroutine unit_test_help_topic
 
 !===============================================================================
 
@@ -2133,6 +2166,33 @@ subroutine unit_test_intr_fns(npass, nfail)
 			.not. diag_has_code(get_diags('enum C{A,B} let x = i64([C.A, C.B]);'), EC_BAD_ARG_TYPE), &
 			diag_has_code(get_diags('let x = std::stack_trace(1, 2);'), EC_TOO_MANY_ARGS), &
 
+			! std::type_of() and std::name_of() are strs that the parser makes
+			eval('std::type_of(1);') == 'i32', &
+			eval('std::type_of([1.0f; 2, 3, 4]);') == '[f32; :, :, :]', &
+			eval('struct P{x: f64} let p = P{x = 1.0}; std::type_of(p);') == 'P', &
+			eval("fn f(a: str, b: bool): i64 {return 0'i64;} std::type_of(f);") == &
+				'fn(str, bool): i64', &
+			eval('let n = 0; fn g(): i32 {n += 1; return n;} std::type_of(g()); n;') == &
+				'0', &
+			eval('let abc = 1; std::name_of(abc);') == 'abc', &
+			eval('struct P{x: f64} let p = P{x = 1.0}; std::name_of(p.x);') == 'x', &
+			eval('fn f(a: &i32) {} std::name_of(f);') == 'f', &
+			eval('struct P{x: f64} std::name_of(P);') == 'P', &
+			eval('enum E{A, B} std::name_of(E) + std::name_of(E.B);') == 'EB', &
+			eval('use std::*; let y = 2; type_of(y) + name_of(y);') == 'i32y', &
+			! ... they're std-only, and type_of() takes a value, not a type
+			diag_has_code(get_diags('let y = 2; type_of(y);'), EC_STD_ONLY_FN), &
+			diag_has_code(get_diags('let y = 2; name_of(y);'), EC_STD_ONLY_FN), &
+			diag_has_code(get_diags('enum E{A} std::type_of(E);'), EC_ENUM_NAME_VALUE), &
+			diag_has_code(get_diags('struct P{x: i32} std::type_of(P);'), EC_UNDECLARE_VAR), &
+			diag_has_code(get_diags('std::type_of(1, 2);'), EC_BAD_ARG_COUNT), &
+			diag_has_code(get_diags('std::name_of();'), EC_BAD_ARG_COUNT), &
+			! std::debug() is std-only too, and it takes at least one value
+			diag_has_code(get_diags('let y = 2; debug(y);'), EC_STD_ONLY_FN), &
+			diag_has_code(get_diags('std::debug();'), EC_TOO_FEW_ARGS), &
+			diag_has_code(get_diags('fn f() {} std::debug(f());'), EC_VOID_ARG), &
+			diag_has_code(get_diags('let y = std::debug(1);'), EC_VOID_ASSIGN), &
+
 			.false.  & ! so I don't have to bother w/ trailing commas
 		]
 
@@ -2194,6 +2254,9 @@ subroutine unit_test_intr_id_coverage(npass, nfail)
 		if (len(key) > 5) then
 			if (key(1:5) == "std::") key = key(6:)
 		end if
+		! The parser replaces a call of these with a str literal, or with
+		! println() for debug(), so they never reach the VM and have no id
+		if (any(key == [character(len = 7) :: "type_of", "name_of", "debug"])) cycle
 		tests = [tests, intr_id_from_name(key) /= 0]
 	end do
 
@@ -2325,6 +2388,53 @@ subroutine unit_test_if_else(npass, nfail)
 	call unit_test_coda(tests, label, npass, nfail)
 
 end subroutine unit_test_if_else
+
+!===============================================================================
+
+subroutine unit_test_if_expr(npass, nfail)
+
+	implicit none
+
+	integer, intent(inout) :: npass, nfail
+
+	!********
+
+	character(len = *), parameter :: label = 'if expressions'
+
+	! Path to syntran test files from root of repo
+	character(len = *), parameter :: path = 'src/tests/test-src/if-expr/'
+
+	logical, parameter :: quiet = .true.
+	logical, allocatable :: tests(:)
+
+	write(*,*) 'Unit testing '//label//' ...'
+
+	tests = &
+		[   &
+			interpret_file(path//'test-01.syntran', quiet) == 'true', &
+			eval('let a = if true {1} else {2}; a;') == '1', &
+			eval('let a = if false {1} else {2}; a;') == '2', &
+			eval('(if 1 > 2 {"a"} else {"b"});') == 'b', &
+			eval('let x = 3; let a = if x == 1 {10} else if x == 3 {30} else {0}; a;') == '30', &
+			eval('(if true {[1, 2]} else {[3]}) + 1;') == '[2, 3]', &
+			! The branch that isn't taken is not evaluated
+			eval('let a = [1]; let i = 9; let b = if i < 1 {a[i]} else {-1}; b;') == '-1', &
+			eval('let n = 0; let b = if true {0} else {n = 1}; n;') == '0', &
+			eval('let n = 0; let b = if false {0} else {n = 1}; n;') == '1', &
+			! A struct and a null make an optional
+			eval('struct S{v:i32,} let s = S{v=1}; let m = if true {null} else {s}; m == null;') == 'true', &
+			eval('struct S{v:i32,} let s = S{v=1}; let m = if true {s} else {null}; m.v;') == '1', &
+			! A str is copied out of its variable
+			eval('let s = "a"; let t = if true {s} else {"b"}; t += "c"; s + t;') == 'aac', &
+			.false.  & ! so I don't have to bother w/ trailing commas
+		]
+
+	! Trim dummy false element
+	tests = tests(1: size(tests) - 1)
+
+	call unit_test_coda(tests, label, npass, nfail)
+
+end subroutine unit_test_if_expr
 
 !===============================================================================
 
@@ -4572,6 +4682,11 @@ subroutine unit_test_fns(npass, nfail)
 			! The same from a file, with a method call on the result and a chain
 			! of members, which the eval() above doesn't have
 			interpret_file(path//'test-47.syntran', quiet) == 'true', &
+			! std::type_of() and std::name_of()
+			interpret_file(path//'test-48.syntran', quiet) == 'true', &
+			! std::debug(), which prints, so its output is checked by the parse_dump
+			! tests and diffed against the backends' by utils/test-transpile.sh
+			interpret_file(path//'test-49.syntran', quiet) == 'true', &
 			! Regression: a void fn with no explicit `return` used to leave
 			! its implicit-void-return sentinel on top of the fn body's own
 			! stranded block result (block_statement compilation always
@@ -7273,12 +7388,12 @@ subroutine unit_test_methods(npass, nfail)
 				//'make(5).inc();'), EC_MUTABLE_METHOD_ON_TEMP) == 1, &
 
 			! --- error recovery: malformed arg list must not hang the parser.
-			! A dot-call on a non-struct receiver or a mutable-method-on-temp
-			! both swallow the arg list for error recovery; an unparseable
+			! A method-sugar call of an undeclared fn or a mutable-method-on-temp
+			! both consume the arg list for error recovery; an unparseable
 			! token (e.g. an unmatched `}`) inside that list must not stall
 			! the recovery loop forever.  If these regress to an infinite
 			! loop, this test (and the whole suite) hangs rather than fails. ---
-			diag_has_code(get_diags('let x=1; x.foo(});'), EC_NON_STRUCT_DOT), &    ! 34b
+			diag_has_code(get_diags('let x=1; x.foo(});'), EC_UNDECLARE_FN), &    ! 34b
 			diag_has_code(get_diags('let x=1; x.foo(});'), EC_UNEXPECTED_TOKEN), &  ! 34c
 			diag_has_code(get_diags(CTR//'fn make(x:i32):C{return C{n=x};}'&        ! 34d
 				//'make(5).inc(});'), EC_MUTABLE_METHOD_ON_TEMP), &
@@ -7518,6 +7633,107 @@ subroutine unit_test_methods(npass, nfail)
 	call unit_test_coda(tests, label, npass, nfail)
 
 end subroutine unit_test_methods
+
+!===============================================================================
+
+subroutine unit_test_ufcs(npass, nfail)
+
+	! Method sugar: `x.f(args)` is `f(x, args)`
+
+	implicit none
+
+	integer, intent(inout) :: npass, nfail
+
+	!********
+
+	character(len = *), parameter :: label = 'method sugar'
+
+	! Path to syntran test files from root of repo
+	character(len = *), parameter :: path = 'src/tests/test-src/ufcs/'
+
+	! A free fn that mutates its first arg, and one that doesn't
+	character(len = *), parameter :: FNS = &
+		'fn app(v: &[i32; :], x: i32) { v[0] = x; }' // &
+		'fn d(x: i32): i32 { return x * 2; }'
+
+	logical, parameter :: quiet = .true.
+	logical, allocatable :: tests(:)
+
+	write(*,*) 'Unit testing '//label//' ...'
+
+	tests = &
+		[   &
+			interpret_file(path//'test-01.syntran', quiet) == 'true', &
+			interpret_file(path//'test-02.syntran', quiet) == 'true', &
+			interpret_file(path//'test-03.syntran', quiet) == 'true', &
+			interpret_file(path//'test-04.syntran', quiet) == 'true', &
+
+			eval('let v = [1, 2, 3]; return v.size();', quiet) == '3', &
+			eval('return "abc".len();', quiet) == '3', &
+			eval('return [1, 2, 3, 4].reshape([2, 2]).size();', quiet) == '4', &
+			eval('return -[1, 2].sum() * 2;', quiet) == '-6', &
+			eval(FNS//'let k = 4; return k.d().d();', quiet) == '16', &
+			eval(FNS//'let v = [1, 2]; v.app(7); return v[0];', quiet) == '7', &
+
+			! An undeclared fn is E29, with the receiver of a known type, and
+			! the rest of the arg list is consumed
+			diag_has_code(get_diags('let x = 1; x.nofn(2);'), EC_UNDECLARE_FN), &
+			diag_count_code(get_diags('let x = 1; x.nofn(2);'), EC_UNDECLARE_FN) == 1, &
+			diag_count_code(get_diags('let x = 1; x.nofn(2).y(3);'), EC_UNDECLARE_FN) == 1, &
+			diag_has_code(get_diags('let x = 1; let y = x.nofn;'), EC_NON_STRUCT_DOT), &
+
+			! A struct receiver that has no such method, member, or fn is still a
+			! bad member
+			diag_has_code(get_diags('struct P{n:i32,} let p = P{n=1}; let q = p.bad;'), &
+				EC_BAD_MEMBER_NAME), &
+
+			! The receiver counts as the first arg
+			diag_has_code(get_diags(FNS//'let k = 1; k.d(2);'), EC_BAD_ARG_COUNT), &
+			diag_has_code(get_diags(FNS//'let k = "a"; k.d();'), EC_BAD_ARG_TYPE), &
+
+			! A `&` param borrows a name, but not a const, or a temporary
+			diag_has_code(get_diags(FNS//'const v = [1, 2]; v.app(1);'), EC_CONST_ASSIGN), &
+			diag_has_code(get_diags(FNS//'[1, 2].app(1);'), EC_BAD_ARG_VAL), &
+			diag_has_code(get_diags(FNS//'let a = [1, 2]; [a, a].app(1);'), EC_BAD_ARG_VAL), &
+
+			! The receiver is checked as an arg of a format string, and the span
+			! is its own
+			diag_has_code(get_diags('"{} {}".printf(1);'), EC_FORMAT_COUNT), &
+
+			! A qualified call is a receiver too
+			eval('return std::reshape([1, 2, 3, 4], [2, 2]).size();', quiet) == '4', &
+
+			! An intrinsic that is named like a file member
+			eval('let f = open("fpm.toml", "r"); f.readln(); return f.eof();', &
+				quiet) == 'false', &
+
+			! The result of a call can't be assigned to
+			diag_has_code(get_diags(FNS//'let k = 1; k.d() = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags(FNS//'let k = 1; k.d() += 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('let v = [1]; v.size() = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags(FNS//'let v = [1]; v.app(1)[0] = 3;'), &
+				EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('struct S{n:i32, const fn m(): i32 {return n;}}' &
+				//'let s = S{n=1}; s.m() = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags(FNS//'struct S{f:fn(i32):i32,}' &
+				//'let s = S{f=d}; s.f(1) = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('struct S{n:i32,} fn mk(x:i32):S{return S{n=x};}' &
+				//'let x = 1; x.mk().n = 3;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('struct S{n:i32, const fn mk():S{return S{n=7};}' &
+				//'fn g() { mk().n = 3; }}'), EC_UNEXPECTED_TOKEN), &
+
+			! ... but assigning to a member or with a call in a subscript is fine
+			eval('let v = [1, 2]; v[v.size() - 1] = 9; return v[1];', quiet) == '9', &
+
+			.false. &
+		]
+
+	! Trim dummy false element
+	tests = tests(1: size(tests) - 1)
+
+	call unit_test_coda(tests, label, npass, nfail)
+
+end subroutine unit_test_ufcs
 
 !===============================================================================
 
@@ -8235,6 +8451,38 @@ subroutine unit_test_parse_dump(npass, nfail)
 			parse_dump_str('$', 'a') == &
 				'diag E19'//lf, &
 
+			! std::debug() is a println() of each arg's source text, type, and
+			! value, on lines of their own.  A str is quoted, and the suffix of a
+			! number is in its source text
+			parse_dump_str("std::debug(7'i64, ""a"");", 'a') == &
+				'root translation_unit type=unknown'//lf// &
+				'  members[0] fn_call_intr_expr id=println@5 type=void ref=----- pos=0 prefix=std'//lf// &
+				"    args[0] literal_expr type=str val=7'i64: i64 = "//lf// &
+				'    args[1] literal_expr type=i64 val=7'//lf// &
+				'    args[2] literal_expr type=str val=\n"a": str = "'//lf// &
+				'    args[3] literal_expr type=str val=a'//lf// &
+				'    args[4] literal_expr type=str val="'//lf, &
+
+			! ... a receiver, a member chain, and an expression over lines, which
+			! is one line in the label
+			parse_dump_str('let v = [1]; v.debug();', 'a') == &
+				'root translation_unit type=unknown'//lf// &
+				'  members[0] let_expr id=v@4 op==@6 type=[i32; :] slot=g4 pos=0'//lf// &
+				'    right array_expr type=[i32; :]'//lf// &
+				'      elems[0] literal_expr type=i32 val=1'//lf// &
+				'  members[1] fn_call_intr_expr id=println@15 type=void ref=-- pos=13 prefix=std'//lf// &
+				'    args[0] literal_expr type=str val=v: [i32; :] = '//lf// &
+				'    args[1] name_expr id=v@13 type=[i32; :] slot=g4'//lf, &
+			index(parse_dump_str('struct P{x: f64} let p = P{x = 1.0};' &
+				//'std::debug(p.x * 2.0);', 'a'), &
+				'val=p.x * 2.0: f64 = '//lf) > 0, &
+			index(parse_dump_str('let x = 1; std::debug(x +'//lf//char(9)//'  1, // c' &
+				//lf//'x);', 'a'), &
+				'val=x + 1: i32 = '//lf) > 0, &
+			index(parse_dump_str('let x = 1; std::debug(x +'//lf//char(9)//'  1, // c' &
+				//lf//'x);', 'a'), &
+				'val=\nx: i32 = '//lf) > 0, &
+
 			.false.  & ! so I don't have to bother w/ trailing commas
 		]
 
@@ -8375,6 +8623,7 @@ subroutine unit_test_modules(npass, nfail)
 			interpret_file(path//'test-fn-diamond-qual.syntran', quiet) == 'true', &
 			interpret_file(path//'test-enum-mod.syntran', quiet) == 'true', &
 			interpret_file(path//'test-enum-mod-qualified.syntran', quiet) == 'true', &
+			interpret_file(path//'test-type-name-of.syntran', quiet) == 'true', &
 			interpret_file(path//'test-qual-assign-ok.syntran', quiet) == 'true', &
 			! Qualified assignment of a different struct/enum type is E48, c.f.
 			! the unqualified struct_cookie/enum_cookie checks
@@ -9037,11 +9286,10 @@ subroutine unit_test_error_codes(npass, nfail)
 			diag_has_text(get_diags( &
 				'let d = nomod::new(); d.set(1);'), &
 				'`?'), &
-			! Same cascade-prevention check for the plain non-struct-dot case
-			! (receiver type is known, not unknown_type, so this hits the
-			! err_non_struct_dot branch instead, but must still swallow the
-			! call's argument list)
-			diag_has_code(get_diags('let x = 3; x.foo(1);'), EC_NON_STRUCT_DOT), &
+			! Same cascade-prevention check for a method-sugar call of an undeclared fn
+			! on a receiver of a known type, which must still consume the call's
+			! argument list
+			diag_has_code(get_diags('let x = 3; x.foo(1);'), EC_UNDECLARE_FN), &
 			diag_count_code(get_diags( &
 				'let x = 3; x.foo(1);'), EC_UNEXPECTED_TOKEN) == 0, &
 			diag_has_code(get_diags( &
@@ -9484,6 +9732,43 @@ subroutine unit_test_error_codes(npass, nfail)
 			diag_count_code(get_diags_file(P//'E132-break-outside-loop.syntran'), &
 				EC_BREAK_OUTSIDE_LOOP) == 1, &
 			diag_has_code(get_diags('fn f() { continue; }'), EC_BREAK_OUTSIDE_LOOP), &
+
+			! E133, E134: an `if` used as a value
+			diag_count_code(get_diags_file(P//'E133-if-expr-no-else.syntran'), &
+				EC_IF_EXPR_NO_ELSE) == 1, &
+			diag_count_code(get_diags_file(P//'E134-if-expr-types.syntran'), &
+				EC_IF_EXPR_TYPES) == 1, &
+			diag_has_code(get_diags('let a = if true {1} else if true {2};'), EC_IF_EXPR_NO_ELSE), &
+			diag_has_code(get_diags('let a = if true {println()} else {println()};'), &
+				EC_IF_EXPR_TYPES), &
+			diag_has_code(get_diags('let a = if true {[1]} else {[1.0]};'), EC_IF_EXPR_TYPES), &
+			diag_has_code(get_diags('let a = if 1 {1} else {2};'), EC_NON_BOOL_CONDITION), &
+			! ... the braces are required, and a `let` in a branch is scoped to it
+			diag_has_code(get_diags('let a = if true 1 else 2;'), EC_UNEXPECTED_TOKEN), &
+			diag_has_code(get_diags('let a = if true {let z = 1} else {2}; z;'), &
+				EC_UNDECLARE_VAR), &
+
+			! E135: std::name_of() of something that isn't a name
+			diag_count_code(get_diags_file(P//'E135-name-of-not-name.syntran'), &
+				EC_NAME_OF_NOT_NAME) == 1, &
+			diag_has_code(get_diags('std::name_of(1 + 2);'), EC_NAME_OF_NOT_NAME), &
+			diag_has_code(get_diags('fn f(): i32 {return 1;} std::name_of(f());'), &
+				EC_NAME_OF_NOT_NAME), &
+			diag_has_code(get_diags('let s = "ab"; std::name_of(s[0]);'), &
+				EC_NAME_OF_NOT_NAME), &
+			diag_has_code(get_diags('struct S {n: i32, fn f(): i32 {return n;}}' &
+				//'let s = S{n = 1}; std::name_of(s.f());'), EC_NAME_OF_NOT_NAME), &
+			! ... and the name has to exist
+			diag_has_code(get_diags('std::name_of(nope);'), EC_UNDECLARE_VAR), &
+			diag_has_code(get_diags('std::name_of(a::b);'), EC_UNDECLARE_VAR), &
+
+			! E136: a `let` in the arg of std::type_of(), which is never evaluated, as
+			! an arg or as a receiver
+			diag_count_code(get_diags_file(P//'E136-type-of-let.syntran'), &
+				EC_TYPE_OF_LET) == 1, &
+			diag_has_code(get_diags('std::type_of((let y = 5));'), EC_TYPE_OF_LET), &
+			diag_has_code(get_diags('let t = (let s = "a").type_of();'), EC_TYPE_OF_LET), &
+			.not. diag_has_code(get_diags('let x = 1; std::type_of(x + 1);'), EC_TYPE_OF_LET), &
 
 			! E130: no valid program is known that the native backend can't compile any
 			! more, so there is no example of it (a `for` over a scalar is reported,
@@ -11836,6 +12121,14 @@ subroutine unit_test_error_locations(npass, nfail)
 				EC_MOVE_NOT_VAR, P//'E131-move-not-variable.syntran', 9, 20, 6), &
 			diag_loc_ok(get_diags_file(P//'E132-break-outside-loop.syntran'), &
 				EC_BREAK_OUTSIDE_LOOP, P//'E132-break-outside-loop.syntran', 14, 3, 5), &
+			diag_loc_ok(get_diags_file(P//'E133-if-expr-no-else.syntran'), &
+				EC_IF_EXPR_NO_ELSE, P//'E133-if-expr-no-else.syntran', 7, 10, 2), &
+			diag_loc_ok(get_diags_file(P//'E134-if-expr-types.syntran'), &
+				EC_IF_EXPR_TYPES, P//'E134-if-expr-types.syntran', 6, 36, 5), &
+			diag_loc_ok(get_diags_file(P//'E135-name-of-not-name.syntran'), &
+				EC_NAME_OF_NOT_NAME, P//'E135-name-of-not-name.syntran', 8, 23, 9), &
+			diag_loc_ok(get_diags_file(P//'E136-type-of-let.syntran'), &
+				EC_TYPE_OF_LET, P//'E136-type-of-let.syntran', 7, 23, 19), &
 
 			! The source is the exact bytes of the file, so a CRLF reaches the
 			! lexer, and it's one line end, not two.  A lone CR is still one.  The
@@ -12867,6 +13160,10 @@ subroutine unit_test_transpile(npass, nfail)
 			index(transpile_src('let f = open("a.bin", "wb"); std::write(f, "a", "b");'), &
 				'rt_write_text') == 0, &
 
+			! An `if` used as a value assigns a temporary ahead of its statement
+			index(transpile_src('let c = true; let a = if c {1} else {2};'), &
+				'if_t1 = 1') > 0, &
+
 			! Nothing is generated for a program with diagnostics
 			transpile_is_empty('let c = std::caller();') &
 		]
@@ -13497,10 +13794,20 @@ subroutine unit_test_native(npass, nfail)
 				//'println(f(3));'), '@sy_frames_grow') > 0, &
 			index(native_ir('println(std::args());'), '@sy_set_trace') > 0, &
 
-			! A subscript is only checked in a build with SYNTRAN_BOUNDS_CHECK, like the
-			! interpreter's
-			(index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);'), &
-				'@sy_oob') > 0) .eqv. bounds_check, &
+			! By default, a subscript isn't checked, even in a build with
+			! SYNTRAN_BOUNDS_CHECK
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);'), &
+				'@sy_oob') == 0, &
+
+			! But a compiled program can check or not, whatever the build
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.true.), '@sy_oob') > 0, &
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.true.), '@sy_set_bounds') > 0, &
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.false.), '@sy_oob') == 0, &
+			index(native_ir('let a = [1, 2, 3]; let i = size(std::args()); println(a[i]);', &
+				.false.), '@sy_set_bounds') == 0, &
 
 			! A step of zero is an error of the loop or the array, which the code checks for
 			index(native_ir('let s = 0; for i in [0: s: 5] { println(i); }'), &
@@ -13636,6 +13943,13 @@ subroutine unit_test_native(npass, nfail)
 				//'std::read_f64(f, 2));'), &
 			.not. native_ir_is_empty('writeln(std::OUT, "hi"); let s = readln(); println(eof());'), &
 
+			! An `if` used as a value, which owns a str, array, or struct that it's made
+			! from a variable's
+			.not. native_ir_is_empty('let s = "x"; let a = [1]; let c = true; ' &
+				//'println(if c {s} else {"y"}, if c {a} else {[2]});'), &
+			.not. native_ir_is_empty('struct P{v:i32,} let p = P{v = 1}; ' &
+				//'let m = if true {null} else {p}; println(m == null);'), &
+
 			! A module that is imported twice, directly and through another module, has
 			! each of its fns parsed twice under one name
 			native_file_ok('src/tests/test-src/modules/test-fn-diamond.syntran'), &
@@ -13749,6 +14063,7 @@ subroutine unit_tests(iostat)
 	if (run_group('overload_display_name')) call unit_test_overload_display_name(npass, nfail)
 	if (run_group('unqualified_name')) call unit_test_unqualified_name(npass, nfail)
 	if (run_group('bbcode_escape')) call unit_test_bbcode_escape(npass, nfail)
+	if (run_group('help_topic')) call unit_test_help_topic(npass, nfail)
 	if (run_group('bin_arith')) call unit_test_bin_arith(npass, nfail)
 	if (run_group('paren_arith')) call unit_test_paren_arith(npass, nfail)
 	if (run_group('unary_arith')) call unit_test_unary_arith(npass, nfail)
@@ -13782,6 +14097,7 @@ subroutine unit_tests(iostat)
 	if (run_group('raw_str')) call unit_test_raw_str(npass, nfail)
 	if (run_group('substr')) call unit_test_substr(npass, nfail)
 	if (run_group('if_else')) call unit_test_if_else(npass, nfail)
+	if (run_group('if_expr')) call unit_test_if_expr(npass, nfail)
 	if (run_group('for_1')) call unit_test_for_1(npass, nfail)
 	if (run_group('for')) call unit_test_for(npass, nfail)
 	if (run_group('while')) call unit_test_while(npass, nfail)
@@ -13821,6 +14137,7 @@ subroutine unit_tests(iostat)
 	if (run_group('struct_str_sub')) call unit_test_struct_str_sub(npass, nfail)
 	if (run_group('struct_long')) call unit_test_struct_long(npass, nfail)
 	if (run_group('methods')) call unit_test_methods(npass, nfail)
+	if (run_group('ufcs')) call unit_test_ufcs(npass, nfail)
 	if (run_group('enum')) call unit_test_enum(npass, nfail)
 	if (run_group('enum_long')) call unit_test_enum_long(npass, nfail)
 	if (run_group('f64_mix')) call unit_test_f64_mix(npass, nfail)
@@ -14580,7 +14897,7 @@ program test
 	integer :: i, argc, io, io_rep, irep, nrep
 	integer(kind = 8) :: anchor
 	logical :: print_anchor
-	character(len = 256) :: argv
+	character(len = :), allocatable :: argv
 
 	call set_ansi_colors(.true.)
 
@@ -14594,21 +14911,19 @@ program test
 	i = 0
 	do while (i < argc)
 		i = i + 1
-		call get_command_argument(i, argv)
-		select case (trim(argv))
+		argv = get_arg(i)
+		select case (argv)
 		case ('--anchor')
 			print_anchor = .true.
 		case ('--only')
 			i = i + 1
-			call get_command_argument(i, argv)
-			test_only = trim(argv)
+			test_only = get_arg(i)
 		case ('--skip')
 			i = i + 1
-			call get_command_argument(i, argv)
-			test_skip = trim(argv)
+			test_skip = get_arg(i)
 		case ('--repeat')
 			i = i + 1
-			call get_command_argument(i, argv)
+			argv = get_arg(i)
 			read(argv, *) nrep
 		case ('--native')
 			! Run the programs of the tests in memory with LLVM, not on the VM
